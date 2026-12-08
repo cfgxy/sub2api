@@ -263,9 +263,9 @@ func TestReadBrandBackgroundReadsImmutablePostgresAsset(t *testing.T) {
 	mock.ExpectQuery("SELECT background_object_key").WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"background_object_key", "background_content_type", "background_sha256", "background_size_bytes"}).
 			AddRow("", "image/png", encoded, int64(len(payload))))
-	mock.ExpectQuery("SELECT asset.storage_backend, asset.data").WithArgs(int64(7)).
-		WillReturnRows(sqlmock.NewRows([]string{"storage_backend", "data", "content_type", "sha256", "size_bytes"}).
-			AddRow("postgres", payload, "image/png", encoded, int64(len(payload))))
+	mock.ExpectQuery("SELECT asset.storage_backend, asset.storage_key, asset.data").WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"storage_backend", "storage_key", "data", "content_type", "sha256", "size_bytes"}).
+			AddRow("postgres", "", payload, "image/png", encoded, int64(len(payload))))
 
 	data, contentType, err := svc.ReadBrandBackground(context.Background(), 7)
 	require.NoError(t, err)
@@ -375,8 +375,8 @@ func TestReadBrandBackgroundFailsClosedOnIntegrityMismatch(t *testing.T) {
 func TestGetBrandFallsBackPerEmptyField(t *testing.T) {
 	svc, mock := newMockService(t)
 	mock.ExpectQuery("SELECT COALESCE\\(NULLIF\\(BTRIM\\(branding.enterprise_name").WithArgs(int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"enterprise_name", "title", "body", "slogan", "background_object_key", "background_content_type", "background_sha256", "background_size_bytes"}).
-			AddRow("", "Acme Workspace", "", "Build together", "", "", "", 0))
+		WillReturnRows(sqlmock.NewRows([]string{"enterprise_name", "title", "body", "slogan", "background_object_key", "background_asset_id", "background_content_type", "background_sha256", "background_size_bytes"}).
+			AddRow("", "Acme Workspace", "", "Build together", "", "", "", "", 0))
 
 	brand, err := svc.GetBrand(context.Background(), 1)
 	require.NoError(t, err)
@@ -394,8 +394,8 @@ func TestGetBrandFallsBackPerEmptyField(t *testing.T) {
 func TestGetBrandUsesControlledBackgroundURLForStoredObject(t *testing.T) {
 	svc, mock := newMockService(t)
 	mock.ExpectQuery("SELECT COALESCE\\(NULLIF\\(BTRIM\\(branding.enterprise_name").WithArgs(int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"enterprise_name", "title", "body", "slogan", "background_object_key", "background_content_type", "background_sha256", "background_size_bytes"}).
-			AddRow("Acme", "Portal", "Body", "Slogan", "enterprises/1/branding/background-deadbeef.png", "image/png", strings.Repeat("a", 64), 123))
+		WillReturnRows(sqlmock.NewRows([]string{"enterprise_name", "title", "body", "slogan", "background_object_key", "background_asset_id", "background_content_type", "background_sha256", "background_size_bytes"}).
+			AddRow("Acme", "Portal", "Body", "Slogan", "enterprises/1/branding/background-deadbeef.png", "", "image/png", strings.Repeat("a", 64), 123))
 
 	brand, err := svc.GetBrand(context.Background(), 1)
 	require.NoError(t, err)
@@ -403,6 +403,18 @@ func TestGetBrandUsesControlledBackgroundURLForStoredObject(t *testing.T) {
 	require.Equal(t, "image/png", brand.BackgroundContentType)
 	require.Equal(t, strings.Repeat("a", 64), brand.BackgroundSHA256)
 	require.Equal(t, int64(123), brand.BackgroundSize)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetBrandUsesControlledBackgroundURLForPostgresAsset(t *testing.T) {
+	svc, mock := newMockService(t)
+	mock.ExpectQuery("SELECT COALESCE\\(NULLIF\\(BTRIM\\(branding.enterprise_name").WithArgs(int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"enterprise_name", "title", "body", "slogan", "background_object_key", "background_asset_id", "background_content_type", "background_sha256", "background_size_bytes"}).
+			AddRow("Acme", "Portal", "Body", "Slogan", "", "00000000-0000-0000-0000-000000000001", "image/png", strings.Repeat("a", 64), 123))
+
+	brand, err := svc.GetBrand(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, publicBrandBackgroundURL, brand.BackgroundURL)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

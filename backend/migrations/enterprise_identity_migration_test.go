@@ -58,8 +58,8 @@ func TestEnterpriseBrandPresetMigrationContract(t *testing.T) {
 	for _, fragment := range []string{
 		"enterprise_brand_assets", "storage_backend in ('postgres', 's3')", "data bytea",
 		"enterprise_brand_presets", "painuoyun_default", "reseller_default",
-		"initial_snapshot jsonb", "source_preset_id", "background_asset_id",
-		"on conflict (code) do update", "initial_snapshot = '{}'::jsonb",
+		"initial_snapshot jsonb", "source_preset_id", "background_asset_id", "background_static_path",
+		"on conflict (code) do nothing", "on conflict (enterprise_id) do nothing", "initial_snapshot = '{}'::jsonb",
 	} {
 		require.Contains(t, sql, fragment)
 	}

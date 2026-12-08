@@ -345,6 +345,7 @@ type BrandInput struct {
 	Body                  string `json:"body"`
 	Slogan                string `json:"slogan"`
 	BackgroundObjectKey   string `json:"-"`
+	BackgroundAssetID     string `json:"-"`
 	BackgroundURL         string `json:"background_url"`
 	BackgroundContentType string `json:"background_content_type"`
 	BackgroundSHA256      string `json:"background_sha256"`
@@ -2504,13 +2505,13 @@ func (s *Service) GetBrand(ctx context.Context, enterpriseID int64) (*BrandInput
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COALESCE(NULLIF(BTRIM(branding.enterprise_name), ''), enterprise.name, ''), COALESCE(branding.title, ''),
 		       COALESCE(branding.body, ''), COALESCE(branding.slogan, ''),
-		       COALESCE(branding.background_object_key, ''), COALESCE(branding.background_content_type, ''),
+		       COALESCE(branding.background_object_key, ''), COALESCE(branding.background_asset_id::text, ''), COALESCE(branding.background_content_type, ''),
 		       COALESCE(branding.background_sha256, ''), COALESCE(branding.background_size_bytes, 0)
 		FROM enterprises AS enterprise
 		LEFT JOIN enterprise_branding AS branding ON branding.enterprise_id = enterprise.id
 		WHERE enterprise.id = $1
 	`, enterpriseID).Scan(&brand.EnterpriseName, &brand.Title, &brand.Body, &brand.Slogan,
-		&brand.BackgroundObjectKey, &brand.BackgroundContentType, &brand.BackgroundSHA256, &brand.BackgroundSize)
+		&brand.BackgroundObjectKey, &brand.BackgroundAssetID, &brand.BackgroundContentType, &brand.BackgroundSHA256, &brand.BackgroundSize)
 	if err != nil {
 		return nil, err
 	}
@@ -2560,7 +2561,8 @@ func (s *Service) UploadBrandBackground(ctx context.Context, enterpriseID int64,
 	if err != nil || !strings.EqualFold(strings.TrimSpace(expectedSHA256), actualSHA256) {
 		return nil, errInvalidBrand
 	}
-	assetKey := fmt.Sprintf("enterprises/%d/branding/background-%s%s", enterpriseID, actualSHA256, extension)
+	assetID := uuid.New()
+	assetKey := fmt.Sprintf("enterprises/%d/branding/background-%s-%s%s", enterpriseID, actualSHA256, assetID, extension)
 	storage, enabled := s.resolveBrandStorage()
 	if enabled {
 		if _, err := storage.Save(ctx, assetKey, contentType, data); err != nil {
@@ -2573,7 +2575,6 @@ func (s *Service) UploadBrandBackground(ctx context.Context, enterpriseID int64,
 			return nil, err
 		}
 		defer func() { _ = tx.Rollback() }()
-		assetID := uuid.New()
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO enterprise_brand_assets (id, asset_key, storage_backend, storage_key, content_type, sha256, size_bytes)
 			VALUES ($1, $2, 's3', $3, $4, $5, $6)
@@ -2606,7 +2607,6 @@ func (s *Service) UploadBrandBackground(ctx context.Context, enterpriseID int64,
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	assetID := uuid.New()
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO enterprise_brand_assets (id, asset_key, storage_backend, storage_key, content_type, sha256, size_bytes, data)
 		VALUES ($1, $2, 'postgres', '', $3, $4, $5, $6)
@@ -2639,17 +2639,35 @@ func (s *Service) ReadBrandBackground(ctx context.Context, enterpriseID int64) (
 	}
 	if key == "" {
 		var data []byte
-		var backend string
+		var backend, storageKey string
 		err := s.db.QueryRowContext(ctx, `
-			SELECT asset.storage_backend, asset.data, asset.content_type, asset.sha256, asset.size_bytes
+			SELECT asset.storage_backend, asset.storage_key, asset.data, asset.content_type, asset.sha256, asset.size_bytes
 			FROM enterprise_branding AS branding
 			JOIN enterprise_brand_assets AS asset ON asset.id = branding.background_asset_id
-			WHERE branding.enterprise_id = $1`, enterpriseID).Scan(&backend, &data, &expectedContentType, &expectedSHA256, &expectedSize)
-		if err != nil || backend != "postgres" {
+			WHERE branding.enterprise_id = $1`, enterpriseID).Scan(&backend, &storageKey, &data, &expectedContentType, &expectedSHA256, &expectedSize)
+		if err != nil {
+			return nil, "", errNotFound
+		}
+		if backend == "postgres" {
+			contentType, actualSHA256, _, inspectErr := inspectBrandImage(data)
+			if inspectErr != nil || contentType != expectedContentType || actualSHA256 != expectedSHA256 || int64(len(data)) != expectedSize {
+				return nil, "", errNotFound
+			}
+			return data, contentType, nil
+		}
+		if backend != "s3" || storageKey == "" {
+			return nil, "", errNotFound
+		}
+		storage, ok := s.resolveBrandStorage()
+		if !ok {
+			return nil, "", errNotFound
+		}
+		data, storedContentType, loadErr := storage.Load(ctx, storageKey)
+		if loadErr != nil {
 			return nil, "", errNotFound
 		}
 		contentType, actualSHA256, _, inspectErr := inspectBrandImage(data)
-		if inspectErr != nil || contentType != expectedContentType || actualSHA256 != expectedSHA256 || int64(len(data)) != expectedSize {
+		if inspectErr != nil || storedContentType != expectedContentType || contentType != expectedContentType || actualSHA256 != expectedSHA256 || int64(len(data)) != expectedSize {
 			return nil, "", errNotFound
 		}
 		return data, contentType, nil
@@ -2722,7 +2740,7 @@ func applyBrandDefaults(brand *BrandInput) {
 	if strings.TrimSpace(brand.Slogan) == "" {
 		brand.Slogan = defaultBrandSlogan
 	}
-	if brand.BackgroundObjectKey != "" {
+	if brand.BackgroundObjectKey != "" || brand.BackgroundAssetID != "" {
 		brand.BackgroundURL = publicBrandBackgroundURL
 	} else {
 		brand.BackgroundURL = defaultBrandBackgroundURL

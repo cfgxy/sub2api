@@ -23,6 +23,7 @@ ALTER TABLE enterprise_branding
     DROP COLUMN IF EXISTS logo_static_path,
     DROP COLUMN IF EXISTS logo_dark_static_path,
     DROP COLUMN IF EXISTS compact_icon_static_path,
-    DROP COLUMN IF EXISTS empty_illustration_static_path;
+    DROP COLUMN IF EXISTS empty_illustration_static_path,
+    DROP COLUMN IF EXISTS background_static_path;
 DROP TABLE IF EXISTS enterprise_brand_presets;
 DROP TABLE IF EXISTS enterprise_brand_assets;

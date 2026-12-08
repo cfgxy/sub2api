@@ -59,7 +59,8 @@ ALTER TABLE enterprise_branding
     ADD COLUMN IF NOT EXISTS logo_static_path TEXT NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS logo_dark_static_path TEXT NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS compact_icon_static_path TEXT NOT NULL DEFAULT '',
-    ADD COLUMN IF NOT EXISTS empty_illustration_static_path TEXT NOT NULL DEFAULT '';
+    ADD COLUMN IF NOT EXISTS empty_illustration_static_path TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS background_static_path TEXT NOT NULL DEFAULT '';
 
 INSERT INTO enterprise_brand_presets (
     id, code, name, is_builtin, is_default, status, brand_name, title, body, slogan,
@@ -68,20 +69,41 @@ INSERT INTO enterprise_brand_presets (
 ) VALUES
     ('00000000-0000-0000-0000-000000000599', 'painuoyun_default', '派诺云（默认）', TRUE, TRUE, 'active', '派诺云', '企业工作台', '使用企业管理员或员工账号安全访问组织资源。', '安全、统一的企业访问入口', TRUE, '派诺云', 'painuoyun_gradient', '/brand/painuoyun-logo-light.svg', '/brand/painuoyun-logo-dark.svg', '/brand/painuoyun-icon.svg', '/brand/painuoyun-empty-state.svg'),
     ('00000000-0000-0000-0000-000000000598', 'reseller_default', '代理商预置', TRUE, FALSE, 'active', '', '企业工作台', '使用企业管理员或员工账号安全访问组织资源。', '安全、统一的企业访问入口', FALSE, '', 'neutral', '', '', '', '')
-ON CONFLICT (code) DO UPDATE SET
-    name = EXCLUDED.name, is_builtin = EXCLUDED.is_builtin, is_default = EXCLUDED.is_default,
-    status = EXCLUDED.status, brand_name = EXCLUDED.brand_name, title = EXCLUDED.title,
-    body = EXCLUDED.body, slogan = EXCLUDED.slogan, show_copyright = EXCLUDED.show_copyright,
-    copyright_name = EXCLUDED.copyright_name, background_style = EXCLUDED.background_style,
-    logo_static_path = EXCLUDED.logo_static_path, logo_dark_static_path = EXCLUDED.logo_dark_static_path,
-    compact_icon_static_path = EXCLUDED.compact_icon_static_path,
-    empty_illustration_static_path = EXCLUDED.empty_illustration_static_path, updated_at = NOW();
+ON CONFLICT (code) DO NOTHING;
 
--- Existing tenants retain all custom values; the snapshot is captured once and never reads a preset at runtime.
+-- Existing tenants retain custom values. Missing rows and default-only visual
+-- fields are filled once so removing path-based branding cannot erase the old
+-- 派诺云 appearance. No existing non-empty business copy is overwritten.
+INSERT INTO enterprise_branding (
+    enterprise_id, enterprise_name, title, body, slogan, show_copyright,
+    copyright_name, background_style, logo_static_path, logo_dark_static_path,
+    compact_icon_static_path, empty_illustration_static_path, background_static_path
+)
+SELECT id, name, '企业工作台', '使用企业管理员或员工账号安全访问组织资源。', '安全、统一的企业访问入口',
+       TRUE, '派诺云', 'painuoyun_gradient', '/brand/painuoyun-logo-light.svg',
+       '/brand/painuoyun-logo-dark.svg', '/brand/painuoyun-icon.svg',
+       '/brand/painuoyun-empty-state.svg', ''
+FROM enterprises
+ON CONFLICT (enterprise_id) DO NOTHING;
+
+UPDATE enterprise_branding
+SET enterprise_name = COALESCE(NULLIF(BTRIM(enterprise_name), ''), (SELECT name FROM enterprises WHERE id = enterprise_branding.enterprise_id)),
+    copyright_name = CASE WHEN BTRIM(copyright_name) = '' THEN '派诺云' ELSE copyright_name END,
+    background_style = CASE WHEN BTRIM(background_style) = '' THEN 'painuoyun_gradient' ELSE background_style END,
+    logo_static_path = CASE WHEN BTRIM(logo_static_path) = '' THEN '/brand/painuoyun-logo-light.svg' ELSE logo_static_path END,
+    logo_dark_static_path = CASE WHEN BTRIM(logo_dark_static_path) = '' THEN '/brand/painuoyun-logo-dark.svg' ELSE logo_dark_static_path END,
+    compact_icon_static_path = CASE WHEN BTRIM(compact_icon_static_path) = '' THEN '/brand/painuoyun-icon.svg' ELSE compact_icon_static_path END,
+    empty_illustration_static_path = CASE WHEN BTRIM(empty_illustration_static_path) = '' THEN '/brand/painuoyun-empty-state.svg' ELSE empty_illustration_static_path END;
+
+-- The snapshot is the sole restore-default source after migration; it records
+-- all visual static paths as well as any legacy background pointer.
 UPDATE enterprise_branding
 SET initial_snapshot = jsonb_build_object(
     'enterprise_name', enterprise_name, 'title', title, 'body', body, 'slogan', slogan,
     'show_copyright', show_copyright, 'copyright_name', copyright_name,
-    'background_style', background_style, 'background_object_key', background_object_key
+    'background_style', background_style, 'background_object_key', background_object_key,
+    'background_static_path', background_static_path, 'logo_static_path', logo_static_path,
+    'logo_dark_static_path', logo_dark_static_path, 'compact_icon_static_path', compact_icon_static_path,
+    'empty_illustration_static_path', empty_illustration_static_path
 )
 WHERE initial_snapshot = '{}'::jsonb;
