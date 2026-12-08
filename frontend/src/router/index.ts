@@ -16,6 +16,7 @@ import { resolveRouteDocumentTitle } from './title'
 import { enterpriseRoutes } from './enterpriseRoutes'
 import { resolveEnterpriseEntry, resolveEnterpriseNavigation } from './enterpriseGuard'
 import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
+import { useEnterpriseBrandStore } from '@/stores/enterpriseBrand'
 import { enterpriseAPI } from '@/api/enterprise'
 
 /**
@@ -475,6 +476,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresAdmin: true, title: 'Create Enterprise', titleKey: 'admin.enterprise.create.title' }
   },
   {
+    path: '/admin/enterprises/brand-presets',
+    name: 'AdminEnterpriseBrandPresets',
+    component: () => import('@/views/admin/EnterpriseBrandPresetsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Brand Presets', titleKey: 'admin.enterprise.presets.title' }
+  },
+  {
     path: '/admin/enterprises/:id',
     name: 'AdminEnterpriseDetail',
     component: () => import('@/views/admin/EnterpriseDetailView.vue'),
@@ -866,6 +873,7 @@ router.beforeEach(async (to, _from, next) => {
   if (to.path.startsWith('/enterprise')) {
     const enterpriseAuth = useEnterpriseAuthStore()
     enterpriseAuth.restore()
+    const brandStore = useEnterpriseBrandStore()
     const redirect = resolveEnterpriseNavigation({
       requiresEnterpriseAuth: to.meta.requiresEnterpriseAuth as boolean | undefined,
       enterpriseRole: to.meta.enterpriseRole as 'admin' | 'employee' | undefined,
@@ -874,7 +882,8 @@ router.beforeEach(async (to, _from, next) => {
       role: enterpriseAuth.principal?.role,
       forcePasswordChange: enterpriseAuth.mustChangePassword,
     })
-    document.title = `${String(to.meta.title || '企业门户')} - 企业门户`
+    const brandName = brandStore.activeBrand?.enterprise_name?.trim() || '企业工作台'
+    document.title = resolveRouteDocumentTitle(to, brandName)
     if (redirect) next(redirect)
     else next()
     return

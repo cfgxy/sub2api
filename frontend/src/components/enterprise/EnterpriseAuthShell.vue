@@ -1,31 +1,71 @@
 <template>
-  <AuthLayout v-if="authLayout" enterprise>
+  <AuthLayout
+    v-if="authLayout"
+    enterprise
+    :show-copyright="brand.show_copyright"
+    :copyright-name="brand.copyright_name || brand.enterprise_name"
+  >
     <template #background>
-      <div class="enterprise-auth-background" :class="{ 'painuoyun-default-background': isPainuoyun && !usingCustomBackground }" :style="backgroundStyle" aria-hidden="true" />
+      <div
+        class="enterprise-auth-background"
+        :class="{ 'painuoyun-default-background': isPainuoyunGradient && !usingCustomBackground }"
+        :style="backgroundStyle"
+        aria-hidden="true"
+      />
     </template>
     <template #brand>
-      <div v-if="isPainuoyun" class="mx-auto flex h-12 items-center justify-center">
-        <img src="/brand/painuoyun-logo-light.svg" alt="派诺云" class="h-10 w-auto dark:hidden" />
-        <img src="/brand/painuoyun-logo-dark.svg" alt="派诺云" class="hidden h-10 w-auto dark:block" />
+      <div v-if="hasLogo" class="mx-auto flex h-12 items-center justify-center">
+        <img :src="lightLogoUrl" :alt="brand.enterprise_name || '企业工作台'" class="h-10 w-auto max-w-[220px] object-contain dark:hidden" />
+        <img :src="darkLogoUrl" :alt="brand.enterprise_name || '企业工作台'" class="hidden h-10 w-auto max-w-[220px] object-contain dark:block" />
       </div>
-      <div v-else class="mx-auto flex h-12 w-12 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800">
-        <img src="/logo.svg" alt="" class="h-full w-full object-contain" />
+      <div
+        v-else
+        class="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-lg font-bold text-white shadow-sm"
+      >
+        {{ brandMonogram }}
       </div>
-      <h1 v-if="!isPainuoyun || brand.enterprise_name !== PAINUOYUN_ENTERPRISE_NAME" class="mt-3 text-2xl font-bold text-gray-900 dark:text-gray-100">{{ brand.enterprise_name }}</h1>
-      <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ brand.slogan }}</p>
+      <h1
+        v-if="showBrandHeading"
+        class="mt-3 text-2xl font-bold text-gray-900 dark:text-gray-100"
+      >
+        {{ brand.enterprise_name }}
+      </h1>
+      <p v-if="brand.slogan" class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ brand.slogan }}</p>
+      <div
+        v-if="brand.title || brand.body"
+        data-testid="enterprise-brand-intro"
+        class="mt-3 rounded-lg border border-gray-200/70 bg-white/80 px-3.5 py-2.5 text-left backdrop-blur-sm dark:border-dark-700/70 dark:bg-dark-800/80"
+      >
+        <p v-if="brand.title" class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ brand.title }}</p>
+        <p v-if="brand.body" class="mt-0.5 text-xs leading-5 text-gray-600 dark:text-dark-300">{{ brand.body }}</p>
+      </div>
     </template>
     <slot />
     <template #footer>
       <slot name="footer" />
-      <p class="mt-2">仅限授权企业成员访问</p>
+      <p class="mt-2" data-testid="enterprise-safety-notice">仅限授权企业成员访问</p>
     </template>
   </AuthLayout>
   <main v-else class="enterprise-auth">
-    <header class="topbar"><div class="wordmark"><img v-if="isPainuoyun" src="/brand/painuoyun-icon.svg" alt="派诺云" class="h-7 w-7" /><span v-else class="mark">S</span><strong>{{ brand.enterprise_name }}</strong></div><span class="topbar-note">{{ brand.slogan }}</span></header>
-    <div class="auth-background" :class="{ 'painuoyun-default-background': isPainuoyun && !usingCustomBackground }" :style="backgroundStyle" aria-hidden="true" />
+    <header class="topbar">
+      <div class="wordmark">
+        <img v-if="compactOrLightLogo" :src="compactOrLightLogo" :alt="brand.enterprise_name || '企业工作台'" class="h-7 w-7 object-contain" />
+        <span v-else class="mark">{{ brandMonogram }}</span>
+        <strong>{{ brand.enterprise_name }}</strong>
+      </div>
+      <span class="topbar-note">{{ brand.slogan }}</span>
+    </header>
+    <div
+      class="auth-background"
+      :class="{ 'painuoyun-default-background': isPainuoyunGradient && !usingCustomBackground }"
+      :style="backgroundStyle"
+      aria-hidden="true"
+    />
     <div class="stage">
       <section class="auth-card">
-        <p v-if="brand.title || brand.body" class="brand-intro">{{ brand.title }}<template v-if="brand.title && brand.body"> · </template>{{ brand.body }}</p>
+        <p v-if="brand.title || brand.body" class="brand-intro">
+          {{ brand.title }}<template v-if="brand.title && brand.body"> · </template>{{ brand.body }}
+        </p>
         <slot />
       </section>
     </div>
@@ -34,38 +74,47 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { getActivePinia } from 'pinia'
 import { enterpriseAPI } from '@/api/enterprise'
-import { isPainuoyunEnterprisePortal, PAINUOYUN_ENTERPRISE_NAME } from '@/utils/enterpriseBranding'
 import AuthLayout from '@/components/layout/AuthLayout.vue'
+import {
+  DEFAULT_ENTERPRISE_BODY,
+  DEFAULT_ENTERPRISE_SLOGAN,
+  DEFAULT_ENTERPRISE_TITLE,
+  normalizeEnterpriseBrand,
+  useEnterpriseBrandStore,
+} from '@/stores/enterpriseBrand'
 import type { EnterpriseBrand } from '@/types/enterprise'
 
 defineProps<{ authLayout?: boolean }>()
 
-const isPainuoyun = isPainuoyunEnterprisePortal(window.location.pathname)
-const defaultBrand: EnterpriseBrand = {
-  enterprise_name: isPainuoyun ? PAINUOYUN_ENTERPRISE_NAME : 'Sub2API',
-  title: '企业工作台',
-  body: '使用企业管理员或员工账号安全访问组织资源。',
-  slogan: '安全、统一的企业访问入口',
-  background_url: isPainuoyun ? '/brand/painuoyun-icon.svg' : '/logo.svg',
-  background_content_type: 'image/svg+xml',
+const brand = reactive<EnterpriseBrand>({
+  enterprise_name: '企业工作台',
+  title: DEFAULT_ENTERPRISE_TITLE,
+  body: DEFAULT_ENTERPRISE_BODY,
+  slogan: DEFAULT_ENTERPRISE_SLOGAN,
+  show_copyright: false,
+  copyright_name: '',
+  background_style: 'neutral',
+  logo_url: '',
+  logo_dark_url: '',
+  compact_icon_url: '',
+  empty_illustration_url: '',
+  background_url: '/logo.svg',
+  background_content_type: '',
   background_sha256: '',
   background_size_bytes: 0,
-}
-const brand = reactive<EnterpriseBrand>({ ...defaultBrand })
+})
 
 const customBackgroundVerified = ref(false)
 
 function applyBrand(response: EnterpriseBrand) {
-  brand.enterprise_name = response.enterprise_name?.trim() || defaultBrand.enterprise_name
-  brand.title = response.title?.trim() || defaultBrand.title
-  brand.body = response.body?.trim() || defaultBrand.body
-  brand.slogan = response.slogan?.trim() || defaultBrand.slogan
-  brand.background_url = response.background_url === '/api/v1/enterprise/brand/background' ? response.background_url : defaultBrand.background_url
-  brand.background_content_type = response.background_content_type || defaultBrand.background_content_type
-  brand.background_sha256 = /^[a-f\d]{64}$/i.test(response.background_sha256 || '') ? response.background_sha256 : defaultBrand.background_sha256
-  brand.background_size_bytes = response.background_size_bytes > 0 ? response.background_size_bytes : defaultBrand.background_size_bytes
+  const normalized = normalizeEnterpriseBrand(response)
+  Object.assign(brand, normalized)
+  if (!brand.enterprise_name) {
+    brand.enterprise_name = DEFAULT_ENTERPRISE_TITLE
+  }
 }
 
 // 数据库仍保留 background_object_key 不代表对象存储中的素材可读；先用 Image 探测真实加载结果，
@@ -79,27 +128,65 @@ function verifyCustomBackground(url: string) {
   probe.src = url
 }
 
+const isPainuoyunGradient = computed(() => brand.background_style === 'painuoyun_gradient')
+const hasLogo = computed(() => Boolean(brand.logo_url))
+const lightLogoUrl = computed(() => brand.logo_url || '')
+const darkLogoUrl = computed(() => brand.logo_dark_url || brand.logo_url || '')
+const compactOrLightLogo = computed(() => brand.compact_icon_url || brand.logo_url || '')
+const brandMonogram = computed(() => (brand.enterprise_name || 'E').trim().slice(0, 1).toUpperCase())
+const showBrandHeading = computed(() => {
+  if (!brand.enterprise_name) return false
+  if (lightLogoUrl.value.includes('painuoyun-logo-') && brand.enterprise_name === '派诺云') return false
+  return true
+})
+
 const usingCustomBackground = computed(() =>
   brand.background_url === '/api/v1/enterprise/brand/background' && customBackgroundVerified.value,
 )
 
 const backgroundStyle = computed(() => {
-  if (!usingCustomBackground.value && isPainuoyun) return {}
-  const url = usingCustomBackground.value ? brand.background_url : defaultBrand.background_url
-  const version = usingCustomBackground.value && /^[a-f\d]{64}$/i.test(brand.background_sha256)
+  if (!usingCustomBackground.value && isPainuoyunGradient.value) return {}
+  if (!usingCustomBackground.value) {
+    const fallbackUrl = brand.background_url && brand.background_url !== '/api/v1/enterprise/brand/background'
+      ? brand.background_url
+      : '/logo.svg'
+    return { backgroundImage: `url("${fallbackUrl}")` }
+  }
+  const version = /^[a-f\d]{64}$/i.test(brand.background_sha256)
     ? `?v=${brand.background_sha256}`
     : ''
-  return { backgroundImage: `url("${url}${version}")` }
+  return { backgroundImage: `url("${brand.background_url}${version}")` }
 })
 
+function syncBackgroundProbe() {
+  if (brand.background_url === '/api/v1/enterprise/brand/background') {
+    const version = /^[a-f\d]{64}$/i.test(brand.background_sha256) ? `?v=${brand.background_sha256}` : ''
+    verifyCustomBackground(`${brand.background_url}${version}`)
+  } else {
+    customBackgroundVerified.value = false
+  }
+}
+
 onMounted(async () => {
+  if (getActivePinia()) {
+    const brandStore = useEnterpriseBrandStore()
+    watch(
+      () => brandStore.activeBrand,
+      (next) => {
+        if (next) {
+          applyBrand(next)
+          syncBackgroundProbe()
+        }
+      },
+      { immediate: true },
+    )
+    await brandStore.ensureLoaded()
+    return
+  }
   try {
     const response = await enterpriseAPI.getBrand()
     applyBrand(response)
-    if (brand.background_url === '/api/v1/enterprise/brand/background') {
-      const version = /^[a-f\d]{64}$/i.test(brand.background_sha256) ? `?v=${brand.background_sha256}` : ''
-      verifyCustomBackground(`${brand.background_url}${version}`)
-    }
+    syncBackgroundProbe()
   } catch { /* 品牌来源不可用时保留受控默认值 */ }
 })
 </script>

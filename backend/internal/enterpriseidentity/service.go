@@ -232,6 +232,8 @@ type CreateEnterpriseInput struct {
 	DedicatedUpstreamUser int64
 	SeatCount             int
 	Reason                string
+	BrandPresetID         string
+	BrandOverride         *EnterpriseBrandOverride
 }
 
 type Claims struct {
@@ -340,16 +342,37 @@ type EmployeeUsageQuery struct {
 }
 
 type BrandInput struct {
-	EnterpriseName        string `json:"enterprise_name"`
-	Title                 string `json:"title"`
-	Body                  string `json:"body"`
-	Slogan                string `json:"slogan"`
-	BackgroundObjectKey   string `json:"-"`
-	BackgroundAssetID     string `json:"-"`
-	BackgroundURL         string `json:"background_url"`
-	BackgroundContentType string `json:"background_content_type"`
-	BackgroundSHA256      string `json:"background_sha256"`
-	BackgroundSize        int64  `json:"background_size_bytes"`
+	EnterpriseName         string         `json:"enterprise_name"`
+	Title                  string         `json:"title"`
+	Body                   string         `json:"body"`
+	Slogan                 string         `json:"slogan"`
+	ShowCopyright          bool           `json:"show_copyright"`
+	CopyrightName          string         `json:"copyright_name"`
+	BackgroundStyle        string         `json:"background_style"`
+	BackgroundObjectKey    string         `json:"-"`
+	BackgroundAssetID      string         `json:"-"`
+	LogoAssetID            string         `json:"-"`
+	LogoDarkAssetID        string         `json:"-"`
+	CompactIconAssetID     string         `json:"-"`
+	EmptyIllusAssetID      string         `json:"-"`
+	LogoStaticPath         string         `json:"-"`
+	LogoDarkStaticPath     string         `json:"-"`
+	CompactIconStaticPath  string         `json:"-"`
+	EmptyIllusStaticPath   string         `json:"-"`
+	BackgroundStaticPath   string         `json:"-"`
+	LogoURL                string         `json:"logo_url"`
+	LogoDarkURL            string         `json:"logo_dark_url"`
+	CompactIconURL         string         `json:"compact_icon_url"`
+	EmptyIllustrationURL   string         `json:"empty_illustration_url"`
+	LogoSHA256             string         `json:"logo_sha256"`
+	LogoDarkSHA256         string         `json:"logo_dark_sha256"`
+	CompactIconSHA256      string         `json:"compact_icon_sha256"`
+	EmptyIllustrationSHA256 string        `json:"empty_illustration_sha256"`
+	BackgroundURL          string         `json:"background_url"`
+	BackgroundContentType  string         `json:"background_content_type"`
+	BackgroundSHA256       string         `json:"background_sha256"`
+	BackgroundSize         int64          `json:"background_size_bytes"`
+	Defaults               *BrandSnapshot `json:"defaults,omitempty"`
 }
 
 func NewService(db *sql.DB, cfg *config.Config, mailer *platformservice.EmailService, imageStorageSettings *platformservice.ImageStorageSettingService, authCacheInvalidator APIKeyAuthCacheInvalidator) *Service {
@@ -497,6 +520,11 @@ func (s *Service) CreateEnterprise(ctx context.Context, input CreateEnterpriseIn
 		observedWindowStart = upstreamAnchor.Time
 	}
 
+	preset, err := s.resolvePresetForCreateEnterprise(ctx, tx, input.BrandPresetID)
+	if err != nil {
+		return nil, err
+	}
+
 	result := new(PlatformEnterprise)
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO enterprises (name, dedicated_upstream_user_id, admin_user_id, portal_host, seat_count, status)
@@ -505,6 +533,9 @@ func (s *Service) CreateEnterprise(ctx context.Context, input CreateEnterpriseIn
 		input.Name, input.DedicatedUpstreamUser, input.Host, input.SeatCount).Scan(&result.ID, &result.Name, &result.Host, &result.DedicatedUpstreamUser, &result.Status, &result.CreatedAt)
 	if err != nil {
 		return nil, errConflict
+	}
+	if err = s.initializeEnterpriseBrandingTx(ctx, tx, result.ID, input.Name, preset, input.BrandOverride); err != nil {
+		return nil, err
 	}
 	result.AdminEmail = maskEnterpriseEmail(upstreamEmail)
 	result.SeatCount = input.SeatCount
@@ -2502,18 +2533,56 @@ func (s *Service) invalidateAuthCacheByKeys(ctx context.Context, keys []string) 
 
 func (s *Service) GetBrand(ctx context.Context, enterpriseID int64) (*BrandInput, error) {
 	brand := new(BrandInput)
+	var rawSnapshot []byte
+	var enterpriseNameFallback string
 	err := s.db.QueryRowContext(ctx, `
-		SELECT COALESCE(NULLIF(BTRIM(branding.enterprise_name), ''), enterprise.name, ''), COALESCE(branding.title, ''),
-		       COALESCE(branding.body, ''), COALESCE(branding.slogan, ''),
+		SELECT COALESCE(NULLIF(BTRIM(branding.enterprise_name), ''), enterprise.name, ''), enterprise.name,
+		       COALESCE(branding.title, ''), COALESCE(branding.body, ''), COALESCE(branding.slogan, ''),
+		       COALESCE(branding.show_copyright, TRUE), COALESCE(branding.copyright_name, ''),
+		       COALESCE(branding.background_style, 'painuoyun_gradient'),
 		       COALESCE(branding.background_object_key, ''), COALESCE(branding.background_asset_id::text, ''), COALESCE(branding.background_content_type, ''),
-		       COALESCE(branding.background_sha256, ''), COALESCE(branding.background_size_bytes, 0)
+		       COALESCE(branding.background_sha256, ''), COALESCE(branding.background_size_bytes, 0),
+		       COALESCE(branding.logo_asset_id::text, ''), COALESCE(logo_asset.sha256, ''),
+		       COALESCE(branding.logo_dark_asset_id::text, ''), COALESCE(logo_dark_asset.sha256, ''),
+		       COALESCE(branding.compact_icon_asset_id::text, ''), COALESCE(compact_asset.sha256, ''),
+		       COALESCE(branding.empty_illustration_asset_id::text, ''), COALESCE(empty_asset.sha256, ''),
+		       COALESCE(branding.logo_static_path, ''), COALESCE(branding.logo_dark_static_path, ''),
+		       COALESCE(branding.compact_icon_static_path, ''), COALESCE(branding.empty_illustration_static_path, ''),
+		       COALESCE(branding.background_static_path, ''),
+		       COALESCE(branding.initial_snapshot, '{}'::jsonb)
 		FROM enterprises AS enterprise
 		LEFT JOIN enterprise_branding AS branding ON branding.enterprise_id = enterprise.id
+		LEFT JOIN enterprise_brand_assets AS logo_asset ON logo_asset.id = branding.logo_asset_id
+		LEFT JOIN enterprise_brand_assets AS logo_dark_asset ON logo_dark_asset.id = branding.logo_dark_asset_id
+		LEFT JOIN enterprise_brand_assets AS compact_asset ON compact_asset.id = branding.compact_icon_asset_id
+		LEFT JOIN enterprise_brand_assets AS empty_asset ON empty_asset.id = branding.empty_illustration_asset_id
 		WHERE enterprise.id = $1
-	`, enterpriseID).Scan(&brand.EnterpriseName, &brand.Title, &brand.Body, &brand.Slogan,
-		&brand.BackgroundObjectKey, &brand.BackgroundAssetID, &brand.BackgroundContentType, &brand.BackgroundSHA256, &brand.BackgroundSize)
+	`, enterpriseID).Scan(
+		&brand.EnterpriseName, &enterpriseNameFallback,
+		&brand.Title, &brand.Body, &brand.Slogan,
+		&brand.ShowCopyright, &brand.CopyrightName, &brand.BackgroundStyle,
+		&brand.BackgroundObjectKey, &brand.BackgroundAssetID, &brand.BackgroundContentType,
+		&brand.BackgroundSHA256, &brand.BackgroundSize,
+		&brand.LogoAssetID, &brand.LogoSHA256,
+		&brand.LogoDarkAssetID, &brand.LogoDarkSHA256,
+		&brand.CompactIconAssetID, &brand.CompactIconSHA256,
+		&brand.EmptyIllusAssetID, &brand.EmptyIllustrationSHA256,
+		&brand.LogoStaticPath, &brand.LogoDarkStaticPath,
+		&brand.CompactIconStaticPath, &brand.EmptyIllusStaticPath,
+		&brand.BackgroundStaticPath,
+		&rawSnapshot,
+	)
 	if err != nil {
 		return nil, err
+	}
+	if len(rawSnapshot) > 0 && string(rawSnapshot) != "{}" {
+		var snap BrandSnapshot
+		if json.Unmarshal(rawSnapshot, &snap) == nil {
+			if strings.TrimSpace(snap.EnterpriseName) == "" {
+				snap.EnterpriseName = enterpriseNameFallback
+			}
+			brand.Defaults = &snap
+		}
 	}
 	applyBrandDefaults(brand)
 	return brand, nil
@@ -2523,112 +2592,26 @@ func (s *Service) PutBrand(ctx context.Context, enterpriseID int64, input BrandI
 	if err := validateBrand(input); err != nil {
 		return nil, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO enterprise_branding (enterprise_id, enterprise_name, title, body, slogan)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (enterprise_id) DO UPDATE SET enterprise_name = EXCLUDED.enterprise_name,
-			title = EXCLUDED.title, body = EXCLUDED.body, slogan = EXCLUDED.slogan, updated_at = NOW()
-	`, enterpriseID, strings.TrimSpace(input.EnterpriseName), strings.TrimSpace(input.Title), strings.TrimSpace(input.Body), strings.TrimSpace(input.Slogan))
-	if err != nil {
-		return nil, err
-	}
-	if input.BackgroundURL == "" || input.BackgroundURL == defaultBrandBackgroundURL {
-		if _, err = tx.ExecContext(ctx, `
-			UPDATE enterprise_branding
-			SET background_url = '', background_object_key = '', background_content_type = '', background_sha256 = '',
-				background_size_bytes = 0, updated_at = NOW()
-			WHERE enterprise_id = $1
-		`, enterpriseID); err != nil {
-			return nil, err
-		}
-	}
-	if err := writeAuditEvent(ctx, tx, enterpriseID, "brand.updated", "enterprise_branding", &enterpriseID, map[string]any{"result": "success", "fields": []string{"enterprise_name", "title", "body", "slogan", "background"}}); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return s.GetBrand(ctx, enterpriseID)
+	return s.PutBrandFields(ctx, enterpriseID, BrandUpdateInput{
+		EnterpriseName: input.EnterpriseName,
+		Title:          input.Title,
+		Body:           input.Body,
+		Slogan:         input.Slogan,
+		BackgroundURL:  input.BackgroundURL,
+	})
 }
 
 func (s *Service) UploadBrandBackground(ctx context.Context, enterpriseID int64, expectedSHA256 string, data []byte) (*BrandObject, error) {
-	contentType, actualSHA256, extension, err := inspectBrandImage(data)
-	if err != nil || !strings.EqualFold(strings.TrimSpace(expectedSHA256), actualSHA256) {
-		return nil, errInvalidBrand
-	}
-	assetID := uuid.New()
-	assetKey := fmt.Sprintf("enterprises/%d/branding/background-%s-%s%s", enterpriseID, actualSHA256, assetID, extension)
-	storage, enabled := s.resolveBrandStorage()
-	if enabled {
-		if _, err := storage.Save(ctx, assetKey, contentType, data); err != nil {
-			// A configured object store is authoritative. Never hide a failed write by
-			// falling back to postgres after it has been selected.
-			return nil, errBrandStorageFailed
-		}
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO enterprise_brand_assets (id, asset_key, storage_backend, storage_key, content_type, sha256, size_bytes)
-			VALUES ($1, $2, 's3', $3, $4, $5, $6)
-		`, assetID, assetKey, assetKey, contentType, actualSHA256, int64(len(data))); err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO enterprise_branding (enterprise_id, background_url, background_object_key, background_asset_id, background_content_type, background_sha256, background_size_bytes)
-			VALUES ($1, '', $2, $3, $4, $5, $6)
-			ON CONFLICT (enterprise_id) DO UPDATE SET background_url = '', background_object_key = EXCLUDED.background_object_key,
-				background_asset_id = EXCLUDED.background_asset_id, background_content_type = EXCLUDED.background_content_type,
-				background_sha256 = EXCLUDED.background_sha256,
-				background_size_bytes = EXCLUDED.background_size_bytes, updated_at = NOW()
-		`, enterpriseID, assetKey, assetID, contentType, actualSHA256, int64(len(data))); err != nil {
-			return nil, err
-		}
-		if err := writeAuditEvent(ctx, tx, enterpriseID, "brand.background_updated", "enterprise_branding", &enterpriseID, map[string]any{"result": "success", "storage_backend": "s3", "content_type": contentType, "size_bytes": len(data)}); err != nil {
-			return nil, err
-		}
-		if err := tx.Commit(); err != nil {
-			return nil, err
-		}
-		return &BrandObject{URL: publicBrandBackgroundURL, ContentType: contentType, SHA256: actualSHA256, Size: int64(len(data))}, nil
-	}
-
-	// No S3 configuration is a supported deployment mode. Store immutable bytes
-	// transactionally in postgres before moving the enterprise pointer.
-	tx, err := s.db.BeginTx(ctx, nil)
+	asset, err := s.UploadBrandAsset(ctx, enterpriseID, BrandSlotBackground, expectedSHA256, data)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO enterprise_brand_assets (id, asset_key, storage_backend, storage_key, content_type, sha256, size_bytes, data)
-		VALUES ($1, $2, 'postgres', '', $3, $4, $5, $6)
-	`, assetID, assetKey, contentType, actualSHA256, int64(len(data)), data); err != nil {
-		return nil, err
-	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO enterprise_branding (enterprise_id, background_url, background_object_key, background_asset_id, background_content_type, background_sha256, background_size_bytes)
-		VALUES ($1, '', '', $2, $3, $4, $5)
-		ON CONFLICT (enterprise_id) DO UPDATE SET background_url = '', background_object_key = '',
-			background_asset_id = EXCLUDED.background_asset_id, background_content_type = EXCLUDED.background_content_type,
-			background_sha256 = EXCLUDED.background_sha256, background_size_bytes = EXCLUDED.background_size_bytes, updated_at = NOW()
-	`, enterpriseID, assetID, contentType, actualSHA256, int64(len(data))); err != nil {
-		return nil, err
-	}
-	if err := writeAuditEvent(ctx, tx, enterpriseID, "brand.background_updated", "enterprise_branding", &enterpriseID, map[string]any{"result": "success", "storage_backend": "postgres", "content_type": contentType, "size_bytes": len(data)}); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return &BrandObject{URL: publicBrandBackgroundURL, ContentType: contentType, SHA256: actualSHA256, Size: int64(len(data))}, nil
+	return &BrandObject{
+		URL:         asset.URL,
+		ContentType: asset.ContentType,
+		SHA256:      asset.SHA256,
+		Size:        asset.Size,
+	}, nil
 }
 
 func (s *Service) ReadBrandBackground(ctx context.Context, enterpriseID int64) ([]byte, string, error) {
@@ -2740,8 +2723,25 @@ func applyBrandDefaults(brand *BrandInput) {
 	if strings.TrimSpace(brand.Slogan) == "" {
 		brand.Slogan = defaultBrandSlogan
 	}
+	if strings.TrimSpace(brand.BackgroundStyle) == "" {
+		brand.BackgroundStyle = BrandBackgroundStylePainuoyunGradient
+	}
+	if brand.LogoURL == "" {
+		brand.LogoURL = resolveEnterpriseSlotURL(BrandSlotLogo, brand.LogoAssetID, brand.LogoSHA256, brand.LogoStaticPath)
+	}
+	if brand.LogoDarkURL == "" {
+		brand.LogoDarkURL = resolveEnterpriseSlotURL(BrandSlotLogoDark, brand.LogoDarkAssetID, brand.LogoDarkSHA256, brand.LogoDarkStaticPath)
+	}
+	if brand.CompactIconURL == "" {
+		brand.CompactIconURL = resolveEnterpriseSlotURL(BrandSlotCompactIcon, brand.CompactIconAssetID, brand.CompactIconSHA256, brand.CompactIconStaticPath)
+	}
+	if brand.EmptyIllustrationURL == "" {
+		brand.EmptyIllustrationURL = resolveEnterpriseSlotURL(BrandSlotEmptyIllustration, brand.EmptyIllusAssetID, brand.EmptyIllustrationSHA256, brand.EmptyIllusStaticPath)
+	}
 	if brand.BackgroundObjectKey != "" || brand.BackgroundAssetID != "" {
 		brand.BackgroundURL = publicBrandBackgroundURL
+	} else if brand.BackgroundStaticPath != "" {
+		brand.BackgroundURL = brand.BackgroundStaticPath
 	} else {
 		brand.BackgroundURL = defaultBrandBackgroundURL
 		brand.BackgroundContentType = defaultBrandBackgroundContentType

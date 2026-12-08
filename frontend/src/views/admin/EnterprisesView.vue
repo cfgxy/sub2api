@@ -7,10 +7,16 @@
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ t('admin.enterprise.list.title') }}</h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.list.description') }}</p>
           </div>
-          <button class="btn btn-primary btn-md" data-testid="enterprise-create-entry" @click="router.push('/admin/enterprises/new')">
-            <Icon name="plus" size="sm" />
-            {{ t('admin.enterprise.list.create') }}
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn btn-secondary btn-md" data-testid="enterprise-brand-presets-entry" @click="router.push('/admin/enterprises/brand-presets')">
+              <Icon name="sparkles" size="sm" />
+              {{ t('admin.enterprise.presets.nav') }}
+            </button>
+            <button class="btn btn-primary btn-md" data-testid="enterprise-create-entry" @click="router.push('/admin/enterprises/new')">
+              <Icon name="plus" size="sm" />
+              {{ t('admin.enterprise.list.create') }}
+            </button>
+          </div>
         </div>
       </template>
 

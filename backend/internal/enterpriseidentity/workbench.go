@@ -918,7 +918,7 @@ var auditPayloadFieldWhitelist = map[string]struct{}{
 	"previous_portal_host": {}, "portal_host": {},
 	"previous_seat_count": {}, "seat_count": {},
 	"previous_dedicated_upstream_user_concurrency": {}, "dedicated_upstream_user_concurrency": {},
-	"content_type": {}, "size_bytes": {}, "storage_backend": {},
+	"content_type": {}, "size_bytes": {}, "storage_backend": {}, "slot": {}, "scope": {},
 	"allow_employee_allocation_overcommit": {}, "previous_allow_employee_allocation_overcommit": {},
 	"quota": {}, "quota_used": {},
 	"rate_limit_5h": {}, "rate_limit_1d": {}, "rate_limit_7d": {},

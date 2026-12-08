@@ -195,7 +195,7 @@ func TestUploadBrandBackgroundUsesPostgresWithoutObjectStorage(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO enterprise_brand_assets").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "image/png", hex.EncodeToString(digest[:]), int64(len(payload)), payload).
 		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec("INSERT INTO enterprise_branding").WithArgs(int64(1), sqlmock.AnyArg(), "image/png", hex.EncodeToString(digest[:]), int64(len(payload))).
+	mock.ExpectExec("INSERT INTO enterprise_branding").WithArgs(int64(1), "", sqlmock.AnyArg(), "image/png", hex.EncodeToString(digest[:]), int64(len(payload))).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -372,11 +372,29 @@ func TestReadBrandBackgroundFailsClosedOnIntegrityMismatch(t *testing.T) {
 	}
 }
 
+func getBrandMockRow(enterpriseName, fallbackName, title, body, slogan string, showCopyright bool, copyrightName, bgStyle, bgObjectKey, bgAssetID, bgContentType, bgSHA256 string, bgSize int64) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"enterprise_name", "fallback_name", "title", "body", "slogan",
+		"show_copyright", "copyright_name", "background_style",
+		"background_object_key", "background_asset_id", "background_content_type", "background_sha256", "background_size_bytes",
+		"logo_asset_id", "logo_sha256", "logo_dark_asset_id", "logo_dark_sha256",
+		"compact_icon_asset_id", "compact_icon_sha256", "empty_illustration_asset_id", "empty_illustration_sha256",
+		"logo_static_path", "logo_dark_static_path", "compact_icon_static_path", "empty_illustration_static_path", "background_static_path",
+		"initial_snapshot",
+	}).AddRow(
+		enterpriseName, fallbackName, title, body, slogan,
+		showCopyright, copyrightName, bgStyle,
+		bgObjectKey, bgAssetID, bgContentType, bgSHA256, bgSize,
+		"", "", "", "", "", "", "", "",
+		"", "", "", "", "",
+		"{}",
+	)
+}
+
 func TestGetBrandFallsBackPerEmptyField(t *testing.T) {
 	svc, mock := newMockService(t)
 	mock.ExpectQuery("SELECT COALESCE\\(NULLIF\\(BTRIM\\(branding.enterprise_name").WithArgs(int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"enterprise_name", "title", "body", "slogan", "background_object_key", "background_asset_id", "background_content_type", "background_sha256", "background_size_bytes"}).
-			AddRow("", "Acme Workspace", "", "Build together", "", "", "", "", 0))
+		WillReturnRows(getBrandMockRow("", "Acme", "Acme Workspace", "", "Build together", true, "派诺云", "painuoyun_gradient", "", "", "", "", 0))
 
 	brand, err := svc.GetBrand(context.Background(), 1)
 	require.NoError(t, err)
@@ -394,8 +412,7 @@ func TestGetBrandFallsBackPerEmptyField(t *testing.T) {
 func TestGetBrandUsesControlledBackgroundURLForStoredObject(t *testing.T) {
 	svc, mock := newMockService(t)
 	mock.ExpectQuery("SELECT COALESCE\\(NULLIF\\(BTRIM\\(branding.enterprise_name").WithArgs(int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"enterprise_name", "title", "body", "slogan", "background_object_key", "background_asset_id", "background_content_type", "background_sha256", "background_size_bytes"}).
-			AddRow("Acme", "Portal", "Body", "Slogan", "enterprises/1/branding/background-deadbeef.png", "", "image/png", strings.Repeat("a", 64), 123))
+		WillReturnRows(getBrandMockRow("Acme", "Acme", "Portal", "Body", "Slogan", true, "Acme", "neutral", "enterprises/1/branding/background-deadbeef.png", "", "image/png", strings.Repeat("a", 64), 123))
 
 	brand, err := svc.GetBrand(context.Background(), 1)
 	require.NoError(t, err)
@@ -409,8 +426,7 @@ func TestGetBrandUsesControlledBackgroundURLForStoredObject(t *testing.T) {
 func TestGetBrandUsesControlledBackgroundURLForPostgresAsset(t *testing.T) {
 	svc, mock := newMockService(t)
 	mock.ExpectQuery("SELECT COALESCE\\(NULLIF\\(BTRIM\\(branding.enterprise_name").WithArgs(int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"enterprise_name", "title", "body", "slogan", "background_object_key", "background_asset_id", "background_content_type", "background_sha256", "background_size_bytes"}).
-			AddRow("Acme", "Portal", "Body", "Slogan", "", "00000000-0000-0000-0000-000000000001", "image/png", strings.Repeat("a", 64), 123))
+		WillReturnRows(getBrandMockRow("Acme", "Acme", "Portal", "Body", "Slogan", true, "Acme", "neutral", "", "00000000-0000-0000-0000-000000000001", "image/png", strings.Repeat("a", 64), 123))
 
 	brand, err := svc.GetBrand(context.Background(), 1)
 	require.NoError(t, err)

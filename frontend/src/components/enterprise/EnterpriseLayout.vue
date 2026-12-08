@@ -14,21 +14,24 @@
       <!-- Brand -->
       <div class="sidebar-header" :class="{ 'sidebar-header-collapsed': sidebarCollapsed }">
         <div
-          v-if="sidebarCollapsed || !isPainuoyun"
+          v-if="sidebarCollapsed || !isWordmarkOnly"
           data-testid="sidebar-brand-icon"
-          class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-sm font-bold text-white shadow-glow"
-          :aria-label="isPainuoyun ? '派诺云' : undefined"
+          class="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-sm font-bold text-white shadow-glow"
+          :aria-label="brandDisplayName"
         >
-          <img v-if="isPainuoyun" src="/brand/painuoyun-icon.svg" alt="" class="h-8 w-8" />
-          <template v-else>S</template>
+          <template v-if="sidebarIconLight">
+            <img :src="sidebarIconLight" :alt="brandDisplayName" class="h-8 w-8 object-contain dark:hidden" />
+            <img :src="sidebarIconDark" :alt="brandDisplayName" class="hidden h-8 w-8 object-contain dark:block" />
+          </template>
+          <template v-else>{{ brandMonogram }}</template>
         </div>
         <div class="sidebar-brand" :class="{ 'sidebar-brand-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
-          <template v-if="isPainuoyun">
-            <img v-if="!sidebarCollapsed" data-testid="sidebar-brand-wordmark" src="/brand/painuoyun-logo-light.svg" alt="派诺云" class="h-8 w-auto dark:hidden" />
-            <img v-if="!sidebarCollapsed" data-testid="sidebar-brand-wordmark" src="/brand/painuoyun-logo-dark.svg" alt="派诺云" class="hidden h-8 w-auto dark:block" />
+          <template v-if="isWordmarkOnly">
+            <img v-if="!sidebarCollapsed" data-testid="sidebar-brand-wordmark" :src="lightLogoUrl" :alt="brandDisplayName" class="h-8 w-auto dark:hidden" />
+            <img v-if="!sidebarCollapsed" data-testid="sidebar-brand-wordmark" :src="darkLogoUrl" :alt="brandDisplayName" class="hidden h-8 w-auto dark:block" />
           </template>
           <template v-else>
-            <span class="sidebar-brand-title text-lg font-bold text-gray-900 dark:text-white">Sub2API</span>
+            <span class="sidebar-brand-title text-lg font-bold text-gray-900 dark:text-white">{{ brandDisplayName }}</span>
             <span class="sidebar-brand-title text-[10px] font-medium text-gray-500 dark:text-dark-400">{{ t('enterprise.shell.consoleTitle') }}</span>
           </template>
         </div>
@@ -223,14 +226,31 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
-import { isPainuoyunEnterprisePortal } from '@/utils/enterpriseBranding'
+import { useEnterpriseBrandStore } from '@/stores/enterpriseBrand'
+import { isEnterprisePortalRoute } from '@/utils/enterpriseBranding'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
 const auth = useEnterpriseAuthStore()
-const isPainuoyun = isPainuoyunEnterprisePortal(window.location.pathname)
+const brandStore = useEnterpriseBrandStore()
+
+const isEnterpriseRoute = computed(() =>
+  isEnterprisePortalRoute(route.path) || isEnterprisePortalRoute(window.location.pathname),
+)
+const activeBrand = computed(() => brandStore.activeBrand)
+const lightLogoUrl = computed(() => activeBrand.value?.logo_url || '')
+const darkLogoUrl = computed(() => activeBrand.value?.logo_dark_url || lightLogoUrl.value)
+const compactIconUrl = computed(() => activeBrand.value?.compact_icon_url || lightLogoUrl.value)
+const isWordmarkOnly = computed(() => Boolean(lightLogoUrl.value) && lightLogoUrl.value.includes('painuoyun-logo-'))
+const brandDisplayName = computed(() => {
+  if (activeBrand.value?.enterprise_name) return activeBrand.value.enterprise_name
+  return isEnterpriseRoute.value ? t('enterprise.shell.consoleTitle') : 'Sub2API'
+})
+const brandMonogram = computed(() => (brandDisplayName.value || 'S').trim().slice(0, 1).toUpperCase())
+const sidebarIconLight = computed(() => (sidebarCollapsed.value ? compactIconUrl.value : lightLogoUrl.value))
+const sidebarIconDark = computed(() => (sidebarCollapsed.value ? compactIconUrl.value : darkLogoUrl.value))
 
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const mobileOpen = computed(() => appStore.mobileOpen)
@@ -340,6 +360,9 @@ async function handleLogout() {
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside)
+  if (isEnterpriseRoute.value) {
+    brandStore.ensureLoaded()
+  }
 })
 
 onBeforeUnmount(() => {

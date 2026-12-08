@@ -63,7 +63,10 @@ func TestRegisterRoutesIncludesEnterpriseAuthSessionsAndAdminAPIs(t *testing.T) 
 		"POST /api/v1/enterprise/admin/employees",
 		"PUT /api/v1/enterprise/admin/brand",
 		"POST /api/v1/enterprise/admin/brand/background",
+		"POST /api/v1/enterprise/admin/brand/assets/:slot",
+		"POST /api/v1/enterprise/admin/brand/restore-defaults",
 		"GET /api/v1/enterprise/brand/background",
+		"GET /api/v1/enterprise/brand/assets/:slot",
 	} {
 		require.True(t, routes[expected], expected)
 	}
