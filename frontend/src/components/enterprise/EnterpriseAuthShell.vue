@@ -8,7 +8,10 @@
     <template #background>
       <div
         class="enterprise-auth-background"
-        :class="{ 'painuoyun-default-background': isPainuoyunGradient && !usingCustomBackground }"
+        :class="{
+          'painuoyun-default-background': isPainuoyunGradient && !usingCustomBackground,
+          'has-custom-background': usingCustomBackground,
+        }"
         :style="backgroundStyle"
         aria-hidden="true"
       />
@@ -192,6 +195,9 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.enterprise-auth-background.painuoyun-default-background,.auth-background.painuoyun-default-background{background:radial-gradient(circle at 18% 14%,rgba(94,234,212,.5),transparent 28%),linear-gradient(135deg,#f0fdfa,#ccfbf1 52%,#99f6e4)}
+.enterprise-auth-background{position:absolute;inset:0;z-index:0;background-position:center;background-size:cover;background-repeat:no-repeat;pointer-events:none;opacity:.08}
+.enterprise-auth-background.has-custom-background{opacity:.35}
+.enterprise-auth-background.painuoyun-default-background,.auth-background.painuoyun-default-background{opacity:1;background:radial-gradient(circle at 18% 14%,rgba(94,234,212,.5),transparent 28%),linear-gradient(135deg,#f0fdfa,#ccfbf1 52%,#99f6e4)}
+:global(.dark) .enterprise-auth-background.painuoyun-default-background,:global(.dark) .auth-background.painuoyun-default-background{background:radial-gradient(circle at 18% 14%,rgba(20,184,166,.28),transparent 32%),linear-gradient(135deg,#042f2e,#0f172a 58%,#020617)}
 .enterprise-auth{position:relative;min-height:100vh;background:#f0f2f5;color:#172033;isolation:isolate}.auth-background{position:absolute;inset:64px 0 0;z-index:-1;background-position:center;background-size:cover;opacity:.16}.topbar{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;height:64px;padding:0 max(20px,calc((100vw - 1328px)/2));background:#fff;border-bottom:1px solid #dfe3ea}.wordmark{display:flex;align-items:center;gap:10px;font-size:17px}.wordmark strong{font-weight:750}.mark{display:grid;width:28px;height:28px;place-items:center;border-radius:7px;background:#2563eb;color:#fff;font-size:14px;font-weight:800}.topbar-note{color:#667085;font-size:12px}.stage{position:relative;z-index:1;display:grid;place-items:center;min-height:calc(100vh - 64px - 52px);padding:48px 24px}.auth-card{position:relative;width:440px;max-width:100%;padding:32px 32px 28px;background:#fff;border:1px solid #dfe3ea;border-radius:8px;box-shadow:0 18px 42px rgba(25,35,55,.08)}.auth-card:before{content:"";position:absolute;left:0;top:28px;bottom:28px;width:3px;background:#2563eb;border-radius:0 2px 2px 0}.brand-intro{margin:0 0 16px 8px;color:#667085;font-size:12px;line-height:1.6}.auth-card :deep(.auth-panel h2){margin:0 0 8px;font-size:24px;line-height:1.3}.auth-card :deep(.subtitle){margin:0 0 24px;color:#667085;line-height:1.6}.auth-card :deep(.el-button){min-height:40px}.auth-card :deep(.auth-links){display:flex;justify-content:flex-end;gap:16px;margin-top:18px;font-size:13px}.auth-card :deep(a){color:#2563eb;text-decoration:none}.auth-footer{position:relative;z-index:1;padding:0 0 28px;color:#98a2b3;text-align:center;font-size:11px}@media(max-width:760px){.topbar{padding:0 20px}.topbar-note{display:none}.stage{padding:28px 16px}.auth-card{width:100%;padding:24px}}
 </style>

@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import shellSource from './EnterpriseAuthShell.vue?raw'
 
 const getBrand = vi.hoisted(() => vi.fn())
 
@@ -122,6 +123,24 @@ describe('EnterpriseAuthShell brand background & normalization', () => {
     expect(wrapper.text()).not.toContain('派诺云')
     expect(wrapper.find('img[src="/api/v1/enterprise/brand/assets/logo?v=abc"]').exists()).toBe(true)
     expect(wrapper.find('img[src="/api/v1/enterprise/brand/assets/logo_dark?v=def"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('positions .enterprise-auth-background full-bleed and marks custom background visible in authLayout mode', async () => {
+    expect(shellSource).toContain('.enterprise-auth-background{position:absolute;inset:0;')
+    expect(shellSource).toContain('background-size:cover')
+
+    FakeImage.behavior = (image) => image.onload?.()
+    vi.stubGlobal('Image', FakeImage)
+    getBrand.mockResolvedValue({ ...brandResponse, background_style: 'neutral' })
+
+    const wrapper = await mountShell('token1024.example.com', '/enterprise/login', { authLayout: true })
+    await flushPromises()
+    await flushPromises()
+
+    const bg = wrapper.get('.enterprise-auth-background')
+    expect(bg.classes()).toContain('has-custom-background')
+    expect(bg.attributes('style')).toContain('url("/api/v1/enterprise/brand/background?v=' + 'a'.repeat(64) + '")')
     wrapper.unmount()
   })
 })

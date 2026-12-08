@@ -16,7 +16,8 @@
         <div
           v-if="sidebarCollapsed || !isWordmarkOnly"
           data-testid="sidebar-brand-icon"
-          class="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-sm font-bold text-white shadow-glow"
+          class="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl text-sm font-bold"
+          :class="sidebarIconLight ? 'border border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-800' : 'bg-gradient-to-br from-primary-500 to-primary-600 text-white shadow-glow'"
           :aria-label="brandDisplayName"
         >
           <template v-if="sidebarIconLight">
