@@ -78,6 +78,7 @@ var (
 	errEmployeeSeatLimit          = infraerrors.Conflict("ENTERPRISE_EMPLOYEE_SEAT_LIMIT_REACHED", "enterprise employee seats are full; disable or terminate an active employee, or increase seats")
 	errConflict                   = infraerrors.Conflict("ENTERPRISE_CONFLICT", "enterprise object conflicts with an existing record")
 	errInvalidBrand               = infraerrors.BadRequest("INVALID_ENTERPRISE_BRAND", "enterprise brand content is invalid")
+	errBrandStorageFailed         = infraerrors.ServiceUnavailable("BRAND_STORAGE_FAILED", "enterprise brand storage is unavailable")
 	errEmployeeVersionConflict    = infraerrors.Conflict("EMPLOYEE_VERSION_CONFLICT", "employee was modified by another admin; reload and retry")
 	errInvalidEnterpriseInput     = infraerrors.BadRequest("INVALID_ENTERPRISE", "enterprise id and reason are required")
 	errInvalidEnterpriseHost      = infraerrors.BadRequest("INVALID_ENTERPRISE", "enterprise portal host is invalid")
@@ -180,11 +181,6 @@ func (s *Service) recordAuditEvent(ctx context.Context, enterpriseID int64, even
 
 type queryRower interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-type dbExecutor interface {
-	queryRower
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
 type Enterprise struct {
@@ -1494,8 +1490,19 @@ func (s *Service) RequestReset(ctx context.Context, host, email, resetBaseURL, l
 	}
 	delivered := false
 	if s.mailer != nil {
+		brandName := e.Name
+		// Branding is tenant-owned. A failed optional lookup must not change reset
+		// token semantics, so the enterprise name remains the safe fallback.
+		_ = s.db.QueryRowContext(ctx, `
+			SELECT COALESCE(NULLIF(BTRIM(enterprise_name), ''), $2)
+			FROM enterprise_branding WHERE enterprise_id = $1
+		`, e.ID, e.Name).Scan(&brandName)
+		brandName = strings.TrimSpace(brandName)
+		if brandName == "" {
+			brandName = e.Name
+		}
 		resetURL := strings.TrimRight(resetBaseURL, "/") + "?token=" + url.QueryEscape(raw)
-		subject := fmt.Sprintf("[%s] Password reset", e.Name)
+		subject := fmt.Sprintf("[%s] Password reset", brandName)
 		body := fmt.Sprintf("<p>Use this link within one hour to reset your password:</p><p><a href=\"%s\">%s</a></p>", html.EscapeString(resetURL), html.EscapeString(resetURL))
 		delivered = s.mailer.SendEmail(ctx, currentEmail, subject, body) == nil
 	}
@@ -2549,48 +2556,77 @@ func (s *Service) PutBrand(ctx context.Context, enterpriseID int64, input BrandI
 }
 
 func (s *Service) UploadBrandBackground(ctx context.Context, enterpriseID int64, expectedSHA256 string, data []byte) (*BrandObject, error) {
-	storage, ok := s.resolveBrandStorage()
-	if !ok {
-		return nil, errInvalidBrand
-	}
 	contentType, actualSHA256, extension, err := inspectBrandImage(data)
 	if err != nil || !strings.EqualFold(strings.TrimSpace(expectedSHA256), actualSHA256) {
 		return nil, errInvalidBrand
 	}
-	key := fmt.Sprintf("enterprises/%d/branding/background-%s%s", enterpriseID, actualSHA256, extension)
-	if _, err := storage.Save(ctx, key, contentType, data); err != nil {
-		return nil, err
-	}
-	writeBrand := func(q dbExecutor) error {
-		_, err := q.ExecContext(ctx, `
-			INSERT INTO enterprise_branding (enterprise_id, background_url, background_object_key, background_content_type, background_sha256, background_size_bytes)
-		VALUES ($1, '', $2, $3, $4, $5)
-		ON CONFLICT (enterprise_id) DO UPDATE SET background_url = '', background_object_key = EXCLUDED.background_object_key,
-			background_content_type = EXCLUDED.background_content_type,
-			background_sha256 = EXCLUDED.background_sha256,
-			background_size_bytes = EXCLUDED.background_size_bytes, updated_at = NOW()
-		`, enterpriseID, key, contentType, actualSHA256, int64(len(data)))
-		return err
-	}
-	if actor := auditActor(ctx); actor == "" {
-		if err := writeBrand(s.db); err != nil {
-			return nil, err
+	assetKey := fmt.Sprintf("enterprises/%d/branding/background-%s%s", enterpriseID, actualSHA256, extension)
+	storage, enabled := s.resolveBrandStorage()
+	if enabled {
+		if _, err := storage.Save(ctx, assetKey, contentType, data); err != nil {
+			// A configured object store is authoritative. Never hide a failed write by
+			// falling back to postgres after it has been selected.
+			return nil, errBrandStorageFailed
 		}
-	} else {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return nil, err
 		}
 		defer func() { _ = tx.Rollback() }()
-		if err := writeBrand(tx); err != nil {
+		assetID := uuid.New()
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO enterprise_brand_assets (id, asset_key, storage_backend, storage_key, content_type, sha256, size_bytes)
+			VALUES ($1, $2, 's3', $3, $4, $5, $6)
+		`, assetID, assetKey, assetKey, contentType, actualSHA256, int64(len(data))); err != nil {
 			return nil, err
 		}
-		if err := writeAuditEvent(ctx, tx, enterpriseID, "brand.background_updated", "enterprise_branding", &enterpriseID, map[string]any{"result": "success", "content_type": contentType, "size_bytes": len(data)}); err != nil {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO enterprise_branding (enterprise_id, background_url, background_object_key, background_asset_id, background_content_type, background_sha256, background_size_bytes)
+			VALUES ($1, '', $2, $3, $4, $5, $6)
+			ON CONFLICT (enterprise_id) DO UPDATE SET background_url = '', background_object_key = EXCLUDED.background_object_key,
+				background_asset_id = EXCLUDED.background_asset_id, background_content_type = EXCLUDED.background_content_type,
+				background_sha256 = EXCLUDED.background_sha256,
+				background_size_bytes = EXCLUDED.background_size_bytes, updated_at = NOW()
+		`, enterpriseID, assetKey, assetID, contentType, actualSHA256, int64(len(data))); err != nil {
+			return nil, err
+		}
+		if err := writeAuditEvent(ctx, tx, enterpriseID, "brand.background_updated", "enterprise_branding", &enterpriseID, map[string]any{"result": "success", "storage_backend": "s3", "content_type": contentType, "size_bytes": len(data)}); err != nil {
 			return nil, err
 		}
 		if err := tx.Commit(); err != nil {
 			return nil, err
 		}
+		return &BrandObject{URL: publicBrandBackgroundURL, ContentType: contentType, SHA256: actualSHA256, Size: int64(len(data))}, nil
+	}
+
+	// No S3 configuration is a supported deployment mode. Store immutable bytes
+	// transactionally in postgres before moving the enterprise pointer.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	assetID := uuid.New()
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO enterprise_brand_assets (id, asset_key, storage_backend, storage_key, content_type, sha256, size_bytes, data)
+		VALUES ($1, $2, 'postgres', '', $3, $4, $5, $6)
+	`, assetID, assetKey, contentType, actualSHA256, int64(len(data)), data); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO enterprise_branding (enterprise_id, background_url, background_object_key, background_asset_id, background_content_type, background_sha256, background_size_bytes)
+		VALUES ($1, '', '', $2, $3, $4, $5)
+		ON CONFLICT (enterprise_id) DO UPDATE SET background_url = '', background_object_key = '',
+			background_asset_id = EXCLUDED.background_asset_id, background_content_type = EXCLUDED.background_content_type,
+			background_sha256 = EXCLUDED.background_sha256, background_size_bytes = EXCLUDED.background_size_bytes, updated_at = NOW()
+	`, enterpriseID, assetID, contentType, actualSHA256, int64(len(data))); err != nil {
+		return nil, err
+	}
+	if err := writeAuditEvent(ctx, tx, enterpriseID, "brand.background_updated", "enterprise_branding", &enterpriseID, map[string]any{"result": "success", "storage_backend": "postgres", "content_type": contentType, "size_bytes": len(data)}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
 	}
 	return &BrandObject{URL: publicBrandBackgroundURL, ContentType: contentType, SHA256: actualSHA256, Size: int64(len(data))}, nil
 }
@@ -2601,9 +2637,26 @@ func (s *Service) ReadBrandBackground(ctx context.Context, enterpriseID int64) (
 	if err := s.db.QueryRowContext(ctx, `SELECT background_object_key, background_content_type, background_sha256, background_size_bytes FROM enterprise_branding WHERE enterprise_id = $1`, enterpriseID).Scan(&key, &expectedContentType, &expectedSHA256, &expectedSize); err != nil {
 		return nil, "", errNotFound
 	}
+	if key == "" {
+		var data []byte
+		var backend string
+		err := s.db.QueryRowContext(ctx, `
+			SELECT asset.storage_backend, asset.data, asset.content_type, asset.sha256, asset.size_bytes
+			FROM enterprise_branding AS branding
+			JOIN enterprise_brand_assets AS asset ON asset.id = branding.background_asset_id
+			WHERE branding.enterprise_id = $1`, enterpriseID).Scan(&backend, &data, &expectedContentType, &expectedSHA256, &expectedSize)
+		if err != nil || backend != "postgres" {
+			return nil, "", errNotFound
+		}
+		contentType, actualSHA256, _, inspectErr := inspectBrandImage(data)
+		if inspectErr != nil || contentType != expectedContentType || actualSHA256 != expectedSHA256 || int64(len(data)) != expectedSize {
+			return nil, "", errNotFound
+		}
+		return data, contentType, nil
+	}
 	prefix := fmt.Sprintf("enterprises/%d/", enterpriseID)
 	storage, ok := s.resolveBrandStorage()
-	if !ok || key == "" || !strings.HasPrefix(key, prefix) {
+	if !ok || !strings.HasPrefix(key, prefix) {
 		return nil, "", errNotFound
 	}
 	data, storedContentType, err := storage.Load(ctx, key)
