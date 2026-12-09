@@ -1,7 +1,7 @@
 <template>
   <div class="empty-state">
-    <div v-if="isPainuoyunEnterprisePortal" class="mb-5 flex justify-center" aria-hidden="true">
-      <img src="/brand/painuoyun-empty-state.svg" class="h-24 w-48 object-contain" alt="" />
+    <div v-if="enterpriseIllustrationUrl" class="mb-5 flex justify-center" aria-hidden="true">
+      <img :src="enterpriseIllustrationUrl" class="h-24 w-48 object-contain" alt="" data-testid="enterprise-empty-illustration" />
     </div>
     <!-- Icon -->
     <div
@@ -58,9 +58,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { getActivePinia } from 'pinia'
 import type { Component } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
-import { isPainuoyunEnterprisePortal as isPainuoyunEnterprisePortalForLocation } from '@/utils/enterpriseBranding'
+import { isEnterprisePortalRoute } from '@/utils/enterpriseBranding'
+import { useEnterpriseBrandStore } from '@/stores/enterpriseBrand'
 
 const { t } = useI18n()
 
@@ -80,7 +82,13 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const displayTitle = computed(() => props.title || t('common.noData'))
-const isPainuoyunEnterprisePortal = isPainuoyunEnterprisePortalForLocation(window.location.pathname)
+const enterpriseIllustrationUrl = computed(() => {
+  if (typeof window === 'undefined' || !isEnterprisePortalRoute(window.location.pathname)) {
+    return ''
+  }
+  if (!getActivePinia()) return ''
+  return useEnterpriseBrandStore().emptyIllustrationUrl
+})
 
 defineEmits(['action'])
 </script>

@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import EnterpriseLayout from '../EnterpriseLayout.vue'
 import { useAppStore } from '@/stores/app'
 import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
+import { useEnterpriseBrandStore } from '@/stores/enterpriseBrand'
 import { enterpriseTestLocale } from '@/views/admin/__tests__/enterpriseTestI18n'
 import type { EnterprisePrincipal } from '@/types/enterprise'
 
@@ -14,14 +15,14 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   useI18n: (await import('@/views/admin/__tests__/enterpriseTestI18n')).useEnterpriseTestI18n,
 }))
 
-const { isPainuoyunEnterprisePortal } = vi.hoisted(() => ({
-  isPainuoyunEnterprisePortal: vi.fn(),
-}))
-
-vi.mock('@/utils/enterpriseBranding', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/enterpriseBranding')>()),
-  isPainuoyunEnterprisePortal,
-}))
+const getBrand = vi.hoisted(() => vi.fn())
+vi.mock('@/api/enterprise', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/enterprise')>()
+  return {
+    ...actual,
+    enterpriseAPI: { ...actual.enterpriseAPI, getBrand },
+  }
+})
 
 const CJK = /[\u3400-\u9fff\uff00-\uffef]/
 const Empty = { template: '<div />' }
@@ -72,7 +73,17 @@ async function mountShellOnHome(role: EnterprisePrincipal['role']) {
 }
 
 beforeEach(() => {
-  isPainuoyunEnterprisePortal.mockReturnValue(false)
+  getBrand.mockReset()
+  getBrand.mockResolvedValue({
+    enterprise_name: '',
+    title: '',
+    body: '',
+    slogan: '',
+    background_url: '/logo.svg',
+    background_content_type: '',
+    background_sha256: '',
+    background_size_bytes: 0,
+  })
   enterpriseTestLocale.value = 'zh'
   localStorage.clear()
   document.documentElement.classList.remove('dark')
@@ -92,9 +103,23 @@ beforeEach(() => {
 })
 
 describe('EnterpriseLayout（L1 外壳重制）', () => {
-  it('派诺云展开态只渲染一套字标，折叠后只保留可辨识图标', async () => {
-    isPainuoyunEnterprisePortal.mockReturnValue(true)
+  it('派诺云品牌配置展开态只渲染一套字标，折叠后只保留紧凑图标', async () => {
     const { wrapper, app } = mountShell('enterprise_admin')
+    const brandStore = useEnterpriseBrandStore()
+    brandStore.setBrand({
+      enterprise_name: '派诺云',
+      title: '企业工作台',
+      body: '简介',
+      slogan: '标语',
+      logo_url: '/brand/painuoyun-logo-light.svg',
+      logo_dark_url: '/brand/painuoyun-logo-dark.svg',
+      compact_icon_url: '/brand/painuoyun-icon.svg',
+      background_url: '/logo.svg',
+      background_content_type: '',
+      background_sha256: '',
+      background_size_bytes: 0,
+    })
+    await wrapper.vm.$nextTick()
 
     expect(wrapper.findAll('[data-testid="sidebar-brand-wordmark"]')).toHaveLength(2)
     expect(wrapper.find('[data-testid="sidebar-brand-icon"]').exists()).toBe(false)
@@ -103,6 +128,35 @@ describe('EnterpriseLayout（L1 外壳重制）', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.findAll('[data-testid="sidebar-brand-wordmark"]')).toHaveLength(0)
     expect(wrapper.find('[data-testid="sidebar-brand-icon"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="sidebar-brand-icon"] img').attributes('src')).toBe('/brand/painuoyun-icon.svg')
+    wrapper.unmount()
+  })
+
+  it('代理商自定义品牌在管理员/员工侧栏、展开/收起及深浅色下显示自定义 Logo 与名称', async () => {
+    const { wrapper, app } = mountShell('employee')
+    const brandStore = useEnterpriseBrandStore()
+    brandStore.setBrand({
+      enterprise_name: 'Token1024',
+      title: '代理商门户',
+      body: '简介',
+      slogan: '标语',
+      logo_url: '/api/v1/enterprise/brand/assets/logo?v=111',
+      logo_dark_url: '/api/v1/enterprise/brand/assets/logo_dark?v=222',
+      compact_icon_url: '/api/v1/enterprise/brand/assets/compact_icon?v=333',
+      background_url: '/logo.svg',
+      background_content_type: '',
+      background_sha256: '',
+      background_size_bytes: 0,
+    })
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('Token1024')
+    expect(wrapper.find('[data-testid="sidebar-brand-icon"] img.dark\\:hidden').attributes('src')).toBe('/api/v1/enterprise/brand/assets/logo?v=111')
+    expect(wrapper.find('[data-testid="sidebar-brand-icon"] img.dark\\:block').attributes('src')).toBe('/api/v1/enterprise/brand/assets/logo_dark?v=222')
+
+    app.sidebarCollapsed = true
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-testid="sidebar-brand-icon"] img.dark\\:hidden').attributes('src')).toBe('/api/v1/enterprise/brand/assets/compact_icon?v=333')
     wrapper.unmount()
   })
 

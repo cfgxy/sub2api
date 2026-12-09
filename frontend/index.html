@@ -11,22 +11,7 @@
           || window.location.pathname.startsWith('/enterprise/')
         if (!isEnterprisePortal) return
 
-        document.title = '派诺云 - 企业管理'
-        const icon = document.querySelector('link[rel="icon"]')
-        icon.href = '/brand/painuoyun-icon.svg'
-        icon.type = 'image/svg+xml'
-        for (const [rel, href, sizes] of [
-          ['icon', '/brand/favicon-32.png', '32x32'],
-          ['apple-touch-icon', '/brand/favicon-180.png', '180x180'],
-          ['manifest', '/brand/painuoyun.webmanifest', ''],
-        ]) {
-          const link = document.createElement('link')
-          link.rel = rel
-          link.href = href
-          if (sizes) link.sizes = sizes
-          if (rel === 'icon') link.type = 'image/png'
-          document.head.appendChild(link)
-        }
+        document.title = '企业工作台'
       })()
     </script>
   </head>

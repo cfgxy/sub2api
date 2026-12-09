@@ -6,10 +6,10 @@ import NavigationProgress from '@/components/common/NavigationProgress.vue'
 import AdminComplianceDialog from '@/components/admin/AdminComplianceDialog.vue'
 import { resolveRouteDocumentTitle } from '@/router/title'
 import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
-import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore, useAdminSettingsStore } from '@/stores'
+import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore, useAdminSettingsStore, useEnterpriseBrandStore } from '@/stores'
 import { getSetupStatus } from '@/api/setup'
 import { updateFavicon } from '@/utils/branding'
-import { isPainuoyunEnterprisePortal, PAINUOYUN_ENTERPRISE_FAVICON } from '@/utils/enterpriseBranding'
+import { isEnterprisePortalRoute } from '@/utils/enterpriseBranding'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 
@@ -21,14 +21,16 @@ const subscriptionStore = useSubscriptionStore()
 const announcementStore = useAnnouncementStore()
 const adminComplianceStore = useAdminComplianceStore()
 const adminSettingsStore = useAdminSettingsStore()
+const enterpriseBrandStore = useEnterpriseBrandStore()
 
-function isPainuoyunEnterpriseRoute(): boolean {
-  return isPainuoyunEnterprisePortal(route.path)
+function isEnterpriseRoute(): boolean {
+  return isEnterprisePortalRoute(route.path)
 }
 
 function updateDocumentTitle() {
-  if (isPainuoyunEnterpriseRoute()) {
-    document.title = resolveRouteDocumentTitle(route, '派诺云')
+  if (isEnterpriseRoute()) {
+    const brandName = enterpriseBrandStore.activeBrand?.enterprise_name?.trim() || '企业工作台'
+    document.title = resolveRouteDocumentTitle(route, brandName)
     return
   }
 
@@ -41,17 +43,25 @@ function updateDocumentTitle() {
   })
 }
 
+watch(
+  () => route.path,
+  (path) => {
+    if (isEnterprisePortalRoute(path)) {
+      enterpriseBrandStore.ensureLoaded()
+    }
+  },
+  { immediate: true }
+)
+
 // Watch for site settings changes and update favicon/title
 watch(
-  [() => appStore.siteLogo, () => route.path],
+  [() => appStore.siteLogo, () => route.path, () => enterpriseBrandStore.faviconUrl, () => enterpriseBrandStore.loaded],
   ([newLogo]) => {
-    if (isPainuoyunEnterpriseRoute()) {
-      updateFavicon(PAINUOYUN_ENTERPRISE_FAVICON)
+    if (isEnterpriseRoute()) {
+      updateFavicon(enterpriseBrandStore.faviconUrl)
       return
     }
-    if (newLogo) {
-      updateFavicon(newLogo)
-    }
+    updateFavicon(newLogo || '')
   },
   { immediate: true }
 )
@@ -62,6 +72,7 @@ watch(
     () => route.meta.title,
     () => route.meta.titleKey,
     () => appStore.siteName,
+    () => enterpriseBrandStore.activeBrand?.enterprise_name,
     () => appStore.cachedPublicSettings?.custom_menu_items,
     () => appStore.cachedPublicSettings?.subscription_enabled,
     () => appStore.cachedPublicSettings?.payment_balance_disabled,

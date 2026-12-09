@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { PAINUOYUN_ENTERPRISE_FAVICON, isPainuoyunEnterprisePortal } from '../enterpriseBranding'
+import {
+  DEFAULT_ENTERPRISE_PORTAL_NAME,
+  isEnterprisePortalRoute,
+  isPainuoyunEnterprisePortal,
+} from '../enterpriseBranding'
 
-describe('派诺云企业端路径边界', () => {
+describe('企业门户路径识别', () => {
   it.each([
     ['/enterprise/login', true],
     ['/enterprise', true],
@@ -11,10 +15,11 @@ describe('派诺云企业端路径边界', () => {
     ['/dashboard', false],
     ['/enterprise-login', false],
   ])('仅识别 %s', (pathname, expected) => {
+    expect(isEnterprisePortalRoute(pathname)).toBe(expected)
     expect(isPainuoyunEnterprisePortal(pathname)).toBe(expected)
   })
 
-  it('exposes the enterprise-specific favicon for route-transition callers', () => {
-    expect(PAINUOYUN_ENTERPRISE_FAVICON).toBe('/brand/painuoyun-icon.svg')
+  it('提供中性的未加载默认门户名（不含硬编码品牌）', () => {
+    expect(DEFAULT_ENTERPRISE_PORTAL_NAME).toBe('企业工作台')
   })
 })

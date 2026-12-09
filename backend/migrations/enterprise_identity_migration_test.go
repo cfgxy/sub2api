@@ -51,6 +51,24 @@ func TestEnterpriseBrandObjectMigrationContract(t *testing.T) {
 	require.NotContains(t, sql, "alter column background_url")
 }
 
+func TestEnterpriseBrandPresetMigrationContract(t *testing.T) {
+	raw, err := FS.ReadFile("253_enterprise_brand_presets.sql")
+	require.NoError(t, err)
+	sql := strings.ToLower(string(raw))
+	for _, fragment := range []string{
+		"enterprise_brand_assets", "storage_backend in ('postgres', 's3')", "data bytea",
+		"enterprise_brand_presets", "painuoyun_default", "reseller_default",
+		"initial_snapshot jsonb", "source_preset_id", "background_asset_id", "background_static_path",
+		"on conflict (code) do nothing", "on conflict (enterprise_id) do nothing", "initial_snapshot = '{}'::jsonb",
+	} {
+		require.Contains(t, sql, fragment)
+	}
+
+	rollback, err := FS.ReadFile("rollback/253_enterprise_brand_presets.sql")
+	require.NoError(t, err)
+	require.Contains(t, strings.ToLower(string(rollback)), "rollback requires enterprise_branding asset pointers to be cleared")
+}
+
 func TestEnterpriseEmployeeKeyLifecycleMigrationContract(t *testing.T) {
 	raw, err := FS.ReadFile("239_enterprise_employee_key_lifecycle.sql")
 	require.NoError(t, err)
