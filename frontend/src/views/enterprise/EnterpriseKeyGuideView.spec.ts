@@ -8,17 +8,18 @@ vi.mock('vue-i18n', async () => ({
   useI18n: (await import('@/views/admin/__tests__/enterpriseTestI18n')).useEnterpriseTestI18n,
 }))
 
-const { getCurrentKey, fetchEnterpriseGuideModels, copyToClipboard } = vi.hoisted(() => ({
+const { getCurrentKey, getGuideAPIEndpoint, fetchEnterpriseGuideModels, copyToClipboard } = vi.hoisted(() => ({
   getCurrentKey: vi.fn(),
+  getGuideAPIEndpoint: vi.fn(),
   fetchEnterpriseGuideModels: vi.fn(),
   copyToClipboard: vi.fn(),
 }))
 
-vi.mock('@/api/enterprise', () => ({ enterpriseAPI: { getCurrentKey }, fetchEnterpriseGuideModels }))
+vi.mock('@/api/enterprise', () => ({ enterpriseAPI: { getCurrentKey, getGuideAPIEndpoint }, fetchEnterpriseGuideModels }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard }) }))
 
 const FULL_KEY = `sk-guide-${'a1b2c3d4'.repeat(4)}`
-const ENTERPRISE_ORIGIN = window.location.origin
+const PRESET_ORIGIN = 'https://api.ainoriahub.com'
 const employeeKey = (overrides: Record<string, unknown> = {}) => ({
   id: 3, masked_key: 'sk-gui...c3d4', key: FULL_KEY, name: 'Enterprise employee key', status: 'active',
   quota: 25, quota_used: 1, rate_limit_5h: 0, rate_limit_1d: 0, rate_limit_7d: 0,
@@ -39,6 +40,7 @@ describe('EnterpriseKeyGuideView', () => {
     open = vi.fn()
     vi.stubGlobal('open', open)
     getCurrentKey.mockResolvedValue(employeeKey())
+    getGuideAPIEndpoint.mockResolvedValue({ base_url: PRESET_ORIGIN })
     fetchEnterpriseGuideModels.mockResolvedValue([
       { id: 'gpt-guide', platform: 'openai' },
       { id: 'claude-guide', platform: 'anthropic' },
@@ -76,13 +78,28 @@ describe('EnterpriseKeyGuideView', () => {
     wrapper.unmount()
   })
 
-  it('uses the current enterprise portal origin for API setup', async () => {
+  it('uses the assigned reseller preset instead of the portal origin', async () => {
+    getGuideAPIEndpoint.mockResolvedValueOnce({ base_url: 'https://api.token1024.top' })
     const wrapper = mountView()
     await flushPromises()
-    expect(wrapper.get('[data-testid="guide-base-url-openai"]').text()).toBe(`${ENTERPRISE_ORIGIN}/v1`)
-    expect(wrapper.get('[data-testid="guide-base-url-anthropic"]').text()).toBe(ENTERPRISE_ORIGIN)
+    expect(wrapper.get('[data-testid="guide-base-url-openai"]').text()).toBe('https://api.token1024.top/v1')
+    expect(wrapper.get('[data-testid="guide-base-url-anthropic"]').text()).toBe('https://api.token1024.top')
+    expect(wrapper.get('[data-testid="guide-example-code"]').text()).toContain('https://api.token1024.top/v1/chat/completions')
     await wrapper.get('[data-testid="guide-copy-base-url-openai"]').trigger('click')
-    expect(copyToClipboard).toHaveBeenCalledWith(`${ENTERPRISE_ORIGIN}/v1`, expect.any(String))
+    expect(copyToClipboard).toHaveBeenCalledWith('https://api.token1024.top/v1', expect.any(String))
+    wrapper.unmount()
+  })
+
+  it('does not generate configuration until the preset address can be loaded', async () => {
+    getGuideAPIEndpoint.mockRejectedValueOnce(new Error('unavailable'))
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="guide-base-url-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="guide-example-code"]').exists()).toBe(false)
+    expect((wrapper.get('[data-testid="guide-import-codex"]').element as HTMLButtonElement).disabled).toBe(true)
+    await wrapper.get('[data-testid="guide-base-url-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="guide-base-url-openai"]').text()).toBe(`${PRESET_ORIGIN}/v1`)
     wrapper.unmount()
   })
 
@@ -91,12 +108,12 @@ describe('EnterpriseKeyGuideView', () => {
     await flushPromises()
     const options = wrapper.findAll('[data-testid="guide-model-option"]')
     expect(options).toHaveLength(2)
-    expect(wrapper.get('[data-testid="guide-example-code"]').text()).toContain(`${ENTERPRISE_ORIGIN}/v1/chat/completions`)
+    expect(wrapper.get('[data-testid="guide-example-code"]').text()).toContain(`${PRESET_ORIGIN}/v1/chat/completions`)
     expect(wrapper.get('[data-testid="guide-example-code"]').text()).toContain('gpt-guide')
 
     await options[1].setValue(true)
     const example = wrapper.get('[data-testid="guide-example-code"]').text()
-    expect(example).toContain(`${ENTERPRISE_ORIGIN}/v1/messages`)
+    expect(example).toContain(`${PRESET_ORIGIN}/v1/messages`)
     expect(example).not.toContain('/v1/v1')
     expect(example).toContain('claude-guide')
 
@@ -164,7 +181,7 @@ describe('EnterpriseKeyGuideView', () => {
     const ccsUri = String(open.mock.calls[1][0])
     expect(ccsUri.startsWith('ccswitch://v1/import?')).toBe(true)
     expect(new URL(ccsUri).searchParams.get('model')).toBe('claude-guide')
-    expect(new URL(ccsUri).searchParams.get('endpoint')).toBe(ENTERPRISE_ORIGIN)
+    expect(new URL(ccsUri).searchParams.get('endpoint')).toBe(PRESET_ORIGIN)
 
     expect(JSON.stringify(logs.map((spy) => spy.mock.calls))).not.toContain(FULL_KEY)
     expect(JSON.stringify(localStorage)).not.toContain(FULL_KEY)

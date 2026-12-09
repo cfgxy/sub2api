@@ -118,6 +118,7 @@ func (h *Handler) RegisterRoutes(v1 *gin.RouterGroup) {
 	authenticated.DELETE("/sessions", h.revokeAllSessions)
 	authenticated.GET("/keys/current", h.getCurrentKey)
 	authenticated.GET("/guide/models", h.getGuideModels)
+	authenticated.GET("/guide/api-endpoint", h.getGuideAPIEndpoint)
 	authenticated.POST("/keys", h.employeeKeyMutationRateLimit(), h.createKey)
 	authenticated.POST("/keys/disable", h.employeeKeyMutationRateLimit(), h.disableKey)
 	authenticated.POST("/keys/rotate", h.employeeKeyMutationRateLimit(), h.rotateKey)
@@ -726,6 +727,15 @@ func (h *Handler) getCurrentKey(c *gin.Context) {
 		return
 	}
 	response.Success(c, key)
+}
+
+func (h *Handler) getGuideAPIEndpoint(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	endpoint, err := h.service.guideAPIEndpoint(c.Request.Context(), mustClaims(c).EnterpriseID)
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	response.Success(c, gin.H{"base_url": endpoint})
 }
 
 func (h *Handler) getGuideModels(c *gin.Context) {
