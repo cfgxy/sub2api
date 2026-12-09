@@ -131,18 +131,155 @@ export interface EnterpriseKeySummary {
   updated_at: string
 }
 
+export type EnterpriseBrandSlot =
+  | 'logo'
+  | 'logo_dark'
+  | 'compact_icon'
+  | 'empty_illustration'
+  | 'background'
+
+export interface EnterpriseBrandSnapshot {
+  enterprise_name: string
+  title: string
+  body: string
+  slogan: string
+  show_copyright: boolean
+  copyright_name: string
+  background_style: string
+  logo_asset_id?: string
+  logo_dark_asset_id?: string
+  compact_icon_asset_id?: string
+  empty_illustration_asset_id?: string
+  background_asset_id?: string
+  logo_static_path?: string
+  logo_dark_static_path?: string
+  compact_icon_static_path?: string
+  empty_illustration_static_path?: string
+  background_static_path?: string
+}
+
 export interface EnterpriseBrand {
   enterprise_name: string
   title: string
   body: string
   slogan: string
+  show_copyright?: boolean
+  copyright_name?: string
+  background_style?: string
+  logo_url?: string
+  logo_dark_url?: string
+  compact_icon_url?: string
+  empty_illustration_url?: string
+  logo_sha256?: string
+  logo_dark_sha256?: string
+  compact_icon_sha256?: string
+  empty_illustration_sha256?: string
   background_url: string
   background_content_type: string
   background_sha256: string
   background_size_bytes: number
+  defaults?: EnterpriseBrandSnapshot
 }
 
-export type EnterpriseBrandUpdate = Pick<EnterpriseBrand, 'enterprise_name' | 'title' | 'body' | 'slogan' | 'background_url'>
+export interface EnterpriseBrandUpdate {
+  enterprise_name: string
+  title: string
+  body: string
+  slogan: string
+  show_copyright?: boolean
+  copyright_name?: string
+  background_style?: string
+  background_url: string
+  logo_url?: string
+  logo_dark_url?: string
+  compact_icon_url?: string
+  empty_illustration_url?: string
+}
+
+export interface EnterpriseBrandAsset {
+  asset_id: string
+  slot: EnterpriseBrandSlot
+  url: string
+  content_type: string
+  sha256: string
+  size_bytes: number
+}
+
+export interface EnterpriseBrandPreset {
+  id: string
+  code: string
+  name: string
+  is_builtin: boolean
+  is_default: boolean
+  status: 'active' | 'disabled'
+  brand_name: string
+  title: string
+  body: string
+  slogan: string
+  show_copyright: boolean
+  copyright_name: string
+  background_style: string
+  logo_asset_id?: string
+  logo_dark_asset_id?: string
+  compact_icon_asset_id?: string
+  empty_illustration_asset_id?: string
+  background_asset_id?: string
+  logo_static_path?: string
+  logo_dark_static_path?: string
+  compact_icon_static_path?: string
+  empty_illustration_static_path?: string
+  background_static_path?: string
+  logo_url: string
+  logo_dark_url: string
+  compact_icon_url: string
+  empty_illustration_url: string
+  background_url: string
+  created_at: string
+  updated_at: string
+}
+
+export interface EnterpriseBrandPresetInput {
+  code?: string
+  name: string
+  is_default?: boolean
+  brand_name: string
+  title: string
+  body: string
+  slogan: string
+  show_copyright: boolean
+  copyright_name: string
+  background_style: string
+  logo_asset_id?: string
+  logo_dark_asset_id?: string
+  compact_icon_asset_id?: string
+  empty_illustration_asset_id?: string
+  background_asset_id?: string
+  logo_static_path?: string
+  logo_dark_static_path?: string
+  compact_icon_static_path?: string
+  empty_illustration_static_path?: string
+  background_static_path?: string
+}
+
+export interface EnterpriseBrandOverride {
+  brand_name?: string
+  title?: string
+  body?: string
+  slogan?: string
+  show_copyright?: boolean
+  copyright_name?: string
+  background_style?: string
+  logo_asset_id?: string
+  logo_dark_asset_id?: string
+  compact_icon_asset_id?: string
+  empty_illustration_asset_id?: string
+  background_asset_id?: string
+  logo_static_path?: string
+  logo_dark_static_path?: string
+  compact_icon_static_path?: string
+  empty_illustration_static_path?: string
+  background_static_path?: string
+}
 
 export interface EmployeeCreateInput {
   email: string
