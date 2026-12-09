@@ -46,6 +46,7 @@ describe('平台企业页面页签标题', () => {
     const pages = [
       ['/admin/enterprises', '企业租户', 'Enterprise tenants'],
       ['/admin/enterprises/new', '创建企业', 'Create enterprise'],
+      ['/admin/enterprises/brand-presets', '品牌预置管理', 'Brand presets'],
       ['/admin/enterprises/enterprise-1', '企业详情', 'Enterprise details'],
     ] as const
 

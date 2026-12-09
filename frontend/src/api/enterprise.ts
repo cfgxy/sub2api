@@ -12,6 +12,8 @@ import type {
   EmployeeCreateInput,
   EmployeeUpdateInput,
   EnterpriseBrand,
+  EnterpriseBrandAsset,
+  EnterpriseBrandSlot,
   EnterpriseBrandUpdate,
   EnterpriseAllocationListResult,
   EnterpriseAllocationPolicy,
@@ -402,6 +404,24 @@ export const enterpriseAPI = {
   terminateEmployee: (id: number) => data<{ success: boolean }>(enterpriseClient.delete(`/enterprise/admin/employees/${id}`)),
   getAdminBrand: (options?: EnterpriseReadOptions) => data<EnterpriseBrand>(enterpriseClient.get('/enterprise/admin/brand', suppressUnavailable(options))),
   updateBrand: (input: EnterpriseBrandUpdate) => data<EnterpriseBrand>(enterpriseClient.put('/enterprise/admin/brand', input)),
+  uploadBrandAsset: async (slot: EnterpriseBrandSlot, file: File) => {
+    const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as ArrayBuffer)
+      reader.onerror = () => reject(reader.error)
+      reader.readAsArrayBuffer(file)
+    })
+    const digest = await crypto.subtle.digest('SHA-256', bytes)
+    const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    const form = new FormData()
+    form.append('file', file)
+    form.append('sha256', sha256)
+    return data<EnterpriseBrandAsset>(
+      enterpriseClient.post(`/enterprise/admin/brand/assets/${slot}`, form, { headers: { 'Content-Type': 'multipart/form-data' } }),
+    )
+  },
+  restoreBrandDefaults: (slot: EnterpriseBrandSlot | 'all' = 'all') =>
+    data<EnterpriseBrand>(enterpriseClient.post('/enterprise/admin/brand/restore-defaults', { slot })),
   uploadBrandBackground: async (file: File) => {
     const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
       const reader = new FileReader()

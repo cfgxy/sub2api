@@ -105,6 +105,7 @@ func (h *Handler) RegisterRoutes(v1 *gin.RouterGroup) {
 	h.registerPublicAuthRoute(root, "/auth/reset-password", "enterprise-auth-reset-password", 10, h.resetPassword)
 	root.GET("/brand", h.getPublicBrand)
 	root.GET("/brand/background", h.getPublicBrandBackground)
+	root.GET("/brand/assets/:slot", h.getPublicBrandAsset)
 
 	authenticated := root.Group("")
 	authenticated.Use(h.authenticate())
@@ -140,6 +141,8 @@ func (h *Handler) RegisterRoutes(v1 *gin.RouterGroup) {
 	admin.GET("/brand", h.getBrand)
 	admin.PUT("/brand", h.putBrand)
 	admin.POST("/brand/background", h.uploadBrandBackground)
+	admin.POST("/brand/assets/:slot", h.uploadBrandAsset)
+	admin.POST("/brand/restore-defaults", h.restoreBrandDefaults)
 	admin.GET("/keys", h.listAdminKeys)
 	if h.workbench != nil {
 		h.workbench.registerRoutes(admin)
@@ -411,11 +414,13 @@ type employeeKeyMutationRequest struct {
 }
 
 type platformEnterpriseRequest struct {
-	Name                  string `json:"name" binding:"required"`
-	Host                  string `json:"portal_host" binding:"required"`
-	DedicatedUpstreamUser int64  `json:"dedicated_upstream_user_id" binding:"required"`
-	SeatCount             int    `json:"seat_count" binding:"required,min=1,max=10000"`
-	Reason                string `json:"reason" binding:"required"`
+	Name                  string                   `json:"name" binding:"required"`
+	Host                  string                   `json:"portal_host" binding:"required"`
+	DedicatedUpstreamUser int64                    `json:"dedicated_upstream_user_id" binding:"required"`
+	SeatCount             int                      `json:"seat_count" binding:"required,min=1,max=10000"`
+	Reason                string                   `json:"reason" binding:"required"`
+	BrandPresetID         string                   `json:"brand_preset_id"`
+	BrandOverride         *EnterpriseBrandOverride `json:"brand_override"`
 }
 
 func (h *Handler) login(c *gin.Context) {
@@ -1063,6 +1068,8 @@ func employeeClaims(c *gin.Context) (*Claims, bool) {
 }
 
 func (h *Handler) getPublicBrand(c *gin.Context) {
+	c.Header("Vary", "Host")
+	c.Header("Cache-Control", "no-store")
 	e, err := h.service.enterpriseByHost(c.Request.Context(), requestHost(c.Request))
 	if response.ErrorFrom(c, err) {
 		return
@@ -1075,6 +1082,7 @@ func (h *Handler) getPublicBrand(c *gin.Context) {
 }
 
 func (h *Handler) getPublicBrandBackground(c *gin.Context) {
+	c.Header("Vary", "Host")
 	e, err := h.service.enterpriseByHost(c.Request.Context(), requestHost(c.Request))
 	if response.ErrorFrom(c, err) {
 		return
@@ -1219,12 +1227,12 @@ func (h *Handler) getBrand(c *gin.Context) {
 func (h *Handler) putBrand(c *gin.Context) {
 	claims := mustClaims(c)
 	ctx := WithAuditActor(c.Request.Context(), fmt.Sprintf("enterprise_%s:%d", claims.PrincipalType, claims.PrincipalID))
-	var req BrandInput
+	var req BrandUpdateInput
 	if !bind(c, &req) {
 		_ = h.service.RecordRejectedAuditEvent(ctx, claims.EnterpriseID, "brand.update", "enterprise_branding", &claims.EnterpriseID, "invalid_request")
 		return
 	}
-	brand, err := h.service.PutBrand(ctx, claims.EnterpriseID, req)
+	brand, err := h.service.PutBrandFields(ctx, claims.EnterpriseID, req)
 	if response.ErrorFrom(c, err) {
 		_ = h.service.RecordRejectedAuditEvent(ctx, claims.EnterpriseID, "brand.update", "enterprise_branding", &claims.EnterpriseID, "rejected")
 		return

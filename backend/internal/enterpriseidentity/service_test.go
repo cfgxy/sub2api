@@ -187,13 +187,43 @@ func TestInspectBrandImageRejectsOversizePayload(t *testing.T) {
 	require.ErrorIs(t, err, errInvalidBrand)
 }
 
-func TestUploadBrandBackgroundFailsClosedWithoutStorage(t *testing.T) {
-	svc, _ := newMockService(t)
+func TestUploadBrandBackgroundUsesPostgresWithoutObjectStorage(t *testing.T) {
+	svc, mock := newMockService(t)
+	payload := validPNG(t)
+	digest := sha256.Sum256(payload)
+
+	mock.ExpectBegin()
+	mock.ExpectExec("INSERT INTO enterprise_brand_assets").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "image/png", hex.EncodeToString(digest[:]), int64(len(payload)), payload).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec("INSERT INTO enterprise_branding").WithArgs(int64(1), "", sqlmock.AnyArg(), "image/png", hex.EncodeToString(digest[:]), int64(len(payload))).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	asset, err := svc.UploadBrandBackground(context.Background(), 1, hex.EncodeToString(digest[:]), payload)
+	require.NoError(t, err)
+	require.Equal(t, publicBrandBackgroundURL, asset.URL)
+	require.Equal(t, "image/png", asset.ContentType)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+type failingBrandStorage struct{}
+
+func (failingBrandStorage) Save(context.Context, string, string, []byte) (string, error) {
+	return "", errors.New("s3 unavailable")
+}
+func (failingBrandStorage) Load(context.Context, string) ([]byte, string, error) {
+	return nil, "", errors.New("s3 unavailable")
+}
+
+func TestUploadBrandBackgroundDoesNotFallBackWhenConfiguredStorageFails(t *testing.T) {
+	svc, mock := newMockService(t)
+	svc.brandStorage = failingBrandStorage{}
 	payload := validPNG(t)
 	digest := sha256.Sum256(payload)
 
 	_, err := svc.UploadBrandBackground(context.Background(), 1, hex.EncodeToString(digest[:]), payload)
-	require.ErrorIs(t, err, errInvalidBrand)
+	require.ErrorIs(t, err, errBrandStorageFailed)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestUploadBrandBackgroundRejectsSpoofedMIME(t *testing.T) {
@@ -225,6 +255,25 @@ func TestReadBrandBackgroundRejectsCrossEnterpriseObject(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestReadBrandBackgroundReadsImmutablePostgresAsset(t *testing.T) {
+	svc, mock := newMockService(t)
+	payload := validPNG(t)
+	digest := sha256.Sum256(payload)
+	encoded := hex.EncodeToString(digest[:])
+	mock.ExpectQuery("SELECT background_object_key").WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"background_object_key", "background_content_type", "background_sha256", "background_size_bytes"}).
+			AddRow("", "image/png", encoded, int64(len(payload))))
+	mock.ExpectQuery("SELECT asset.storage_backend, asset.storage_key, asset.data").WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"storage_backend", "storage_key", "data", "content_type", "sha256", "size_bytes"}).
+			AddRow("postgres", "", payload, "image/png", encoded, int64(len(payload))))
+
+	data, contentType, err := svc.ReadBrandBackground(context.Background(), 7)
+	require.NoError(t, err)
+	require.Equal(t, payload, data)
+	require.Equal(t, "image/png", contentType)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestUploadAndReadBrandBackground(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -241,8 +290,12 @@ func TestUploadAndReadBrandBackground(t *testing.T) {
 			payload := tc.payload(t)
 			sum := sha256.Sum256(payload)
 			digest := hex.EncodeToString(sum[:])
-			mock.ExpectExec("INSERT INTO enterprise_branding").WithArgs(int64(7), sqlmock.AnyArg(), tc.contentType, digest, int64(len(payload))).
+			mock.ExpectBegin()
+			mock.ExpectExec("INSERT INTO enterprise_brand_assets").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), tc.contentType, digest, int64(len(payload))).
+				WillReturnResult(sqlmock.NewResult(1, 1))
+			mock.ExpectExec("INSERT INTO enterprise_branding").WithArgs(int64(7), sqlmock.AnyArg(), sqlmock.AnyArg(), tc.contentType, digest, int64(len(payload))).
 				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectCommit()
 
 			asset, err := svc.UploadBrandBackground(context.Background(), 7, digest, payload)
 			require.NoError(t, err)
@@ -319,11 +372,29 @@ func TestReadBrandBackgroundFailsClosedOnIntegrityMismatch(t *testing.T) {
 	}
 }
 
+func getBrandMockRow(enterpriseName, fallbackName, title, body, slogan string, showCopyright bool, copyrightName, bgStyle, bgObjectKey, bgAssetID, bgContentType, bgSHA256 string, bgSize int64) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"enterprise_name", "fallback_name", "title", "body", "slogan",
+		"show_copyright", "copyright_name", "background_style",
+		"background_object_key", "background_asset_id", "background_content_type", "background_sha256", "background_size_bytes",
+		"logo_asset_id", "logo_sha256", "logo_dark_asset_id", "logo_dark_sha256",
+		"compact_icon_asset_id", "compact_icon_sha256", "empty_illustration_asset_id", "empty_illustration_sha256",
+		"logo_static_path", "logo_dark_static_path", "compact_icon_static_path", "empty_illustration_static_path", "background_static_path",
+		"initial_snapshot",
+	}).AddRow(
+		enterpriseName, fallbackName, title, body, slogan,
+		showCopyright, copyrightName, bgStyle,
+		bgObjectKey, bgAssetID, bgContentType, bgSHA256, bgSize,
+		"", "", "", "", "", "", "", "",
+		"", "", "", "", "",
+		"{}",
+	)
+}
+
 func TestGetBrandFallsBackPerEmptyField(t *testing.T) {
 	svc, mock := newMockService(t)
 	mock.ExpectQuery("SELECT COALESCE\\(NULLIF\\(BTRIM\\(branding.enterprise_name").WithArgs(int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"enterprise_name", "title", "body", "slogan", "background_object_key", "background_content_type", "background_sha256", "background_size_bytes"}).
-			AddRow("", "Acme Workspace", "", "Build together", "", "", "", 0))
+		WillReturnRows(getBrandMockRow("", "Acme", "Acme Workspace", "", "Build together", true, "派诺云", "painuoyun_gradient", "", "", "", "", 0))
 
 	brand, err := svc.GetBrand(context.Background(), 1)
 	require.NoError(t, err)
@@ -341,8 +412,7 @@ func TestGetBrandFallsBackPerEmptyField(t *testing.T) {
 func TestGetBrandUsesControlledBackgroundURLForStoredObject(t *testing.T) {
 	svc, mock := newMockService(t)
 	mock.ExpectQuery("SELECT COALESCE\\(NULLIF\\(BTRIM\\(branding.enterprise_name").WithArgs(int64(1)).
-		WillReturnRows(sqlmock.NewRows([]string{"enterprise_name", "title", "body", "slogan", "background_object_key", "background_content_type", "background_sha256", "background_size_bytes"}).
-			AddRow("Acme", "Portal", "Body", "Slogan", "enterprises/1/branding/background-deadbeef.png", "image/png", strings.Repeat("a", 64), 123))
+		WillReturnRows(getBrandMockRow("Acme", "Acme", "Portal", "Body", "Slogan", true, "Acme", "neutral", "enterprises/1/branding/background-deadbeef.png", "", "image/png", strings.Repeat("a", 64), 123))
 
 	brand, err := svc.GetBrand(context.Background(), 1)
 	require.NoError(t, err)
@@ -350,6 +420,17 @@ func TestGetBrandUsesControlledBackgroundURLForStoredObject(t *testing.T) {
 	require.Equal(t, "image/png", brand.BackgroundContentType)
 	require.Equal(t, strings.Repeat("a", 64), brand.BackgroundSHA256)
 	require.Equal(t, int64(123), brand.BackgroundSize)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetBrandUsesControlledBackgroundURLForPostgresAsset(t *testing.T) {
+	svc, mock := newMockService(t)
+	mock.ExpectQuery("SELECT COALESCE\\(NULLIF\\(BTRIM\\(branding.enterprise_name").WithArgs(int64(1)).
+		WillReturnRows(getBrandMockRow("Acme", "Acme", "Portal", "Body", "Slogan", true, "Acme", "neutral", "", "00000000-0000-0000-0000-000000000001", "image/png", strings.Repeat("a", 64), 123))
+
+	brand, err := svc.GetBrand(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, publicBrandBackgroundURL, brand.BackgroundURL)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -567,6 +648,8 @@ func TestRequestResetReturnsSuccessAndDeletesTokenWhenDeliveryFails(t *testing.T
 		WillReturnRows(sqlmock.NewRows([]string{"id", "current_email"}).AddRow(9, "employee@example.com"))
 	mock.ExpectExec("INSERT INTO enterprise_password_reset_tokens").WithArgs(sqlmock.AnyArg(), int64(1), int64(9), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("SELECT COALESCE\\(NULLIF\\(BTRIM\\(enterprise_name\\), ''\\), \\$2\\)").WithArgs(int64(1), "Acme").
+		WillReturnRows(sqlmock.NewRows([]string{"enterprise_name"}).AddRow("Acme"))
 	mock.ExpectExec("DELETE FROM enterprise_password_reset_tokens").WithArgs(int64(1), int64(9), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 

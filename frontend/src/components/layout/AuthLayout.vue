@@ -10,7 +10,10 @@
         </slot>
       </div>
       <div class="auth-panel"><slot /></div>
-      <div class="auth-footer"><slot name="footer" /><p>© {{ currentYear }} {{ footerSiteName }}</p></div>
+      <div class="auth-footer">
+        <slot name="footer" />
+        <p v-if="shouldShowCopyright" data-testid="auth-copyright">© {{ currentYear }} {{ footerSiteName }}</p>
+      </div>
     </div>
   </div>
 </template>
@@ -19,15 +22,31 @@
 import { computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores'
 import { sanitizeUrl } from '@/utils/url'
-import { isPainuoyunEnterprisePortal, PAINUOYUN_ENTERPRISE_NAME } from '@/utils/enterpriseBranding'
 
-const props = defineProps<{ enterprise?: boolean }>()
+const props = withDefaults(
+  defineProps<{
+    enterprise?: boolean
+    showCopyright?: boolean
+    copyrightName?: string
+  }>(),
+  {
+    showCopyright: true,
+    copyrightName: '',
+  },
+)
 
 const appStore = useAppStore()
 const siteName = computed(() => appStore.siteName || 'Sub2API')
-const footerSiteName = computed(() =>
-  props.enterprise && isPainuoyunEnterprisePortal(window.location.pathname) ? PAINUOYUN_ENTERPRISE_NAME : siteName.value,
-)
+const footerSiteName = computed(() => {
+  if (props.enterprise) {
+    return props.copyrightName?.trim() || ''
+  }
+  return siteName.value
+})
+const shouldShowCopyright = computed(() => {
+  if (!props.enterprise) return true
+  return props.showCopyright !== false && footerSiteName.value.length > 0
+})
 const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
 const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || 'Subscription to API Conversion Platform')
 const settingsLoaded = computed(() => appStore.publicSettingsLoaded)
