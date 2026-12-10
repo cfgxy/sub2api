@@ -31,6 +31,7 @@
                 @change="onFileSelect('logo', $event)"
               >
               <strong>{{ uploadingSlot === 'logo' ? '上传中…' : (modelValue.logo_url ? '替换 Logo' : '上传 Logo') }}</strong>
+              <span>建议 160 × 160 像素，优先使用透明 PNG</span>
               <span>JPG / PNG / WebP，建议不超过 2 MB</span>
             </label>
           </div>
@@ -147,7 +148,7 @@
                     @change="onFileSelect('compact_icon', $event)"
                   >
                   <strong>{{ uploadingSlot === 'compact_icon' ? '上传中…' : '上传紧凑图标' }}</strong>
-                  <span>用于收起侧栏与浏览器标签图标</span>
+                  <span>建议 128 × 128 像素，用于收起侧栏与浏览器标签图标</span>
                 </label>
               </div>
               <el-button
@@ -178,7 +179,7 @@
                     @change="onFileSelect('logo_dark', $event)"
                   >
                   <strong>{{ uploadingSlot === 'logo_dark' ? '上传中…' : '上传深色 Logo' }}</strong>
-                  <span>深色模式下优先使用</span>
+                  <span>建议 160 × 160 像素，深色模式下优先使用</span>
                 </label>
               </div>
               <el-button

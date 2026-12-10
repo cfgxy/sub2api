@@ -102,6 +102,20 @@ describe('EnterpriseBrandView', () => {
     wrapper.unmount()
   })
 
+  it('shows recommended pixel dimensions at the corresponding logo upload controls', async () => {
+    const wrapper = await mountBrandView()
+    await flushPromises()
+
+    const uploadHint = (slot: string) => wrapper.get(`label:has([data-testid="brand-upload-${slot}"])`).text()
+    expect(uploadHint('logo')).toContain('建议 160 × 160 像素，优先使用透明 PNG')
+    expect(uploadHint('logo')).toContain('JPG / PNG / WebP，建议不超过 2 MB')
+    wrapper.get('[data-testid="brand-more-assets"]').element.setAttribute('open', '')
+    expect(uploadHint('logo-dark')).toContain('建议 160 × 160 像素')
+    expect(uploadHint('compact-icon')).toContain('建议 128 × 128 像素')
+    expect(uploadHint('background')).not.toContain('像素')
+    wrapper.unmount()
+  })
+
   it('submits updated brand copy and copyright fields', async () => {
     const storedBrand = {
       ...defaultBrand,
