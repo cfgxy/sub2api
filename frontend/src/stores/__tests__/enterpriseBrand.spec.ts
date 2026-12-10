@@ -72,6 +72,30 @@ describe('useEnterpriseBrandStore', () => {
     expect(store.lightLogoUrl).toBe('/api/v1/enterprise/brand/assets/logo?v=222')
   })
 
+  it.each([
+    { logo_url: '/api/v1/enterprise/brand/assets/logo?v=custom' },
+    { logo_dark_url: '/api/v1/enterprise/brand/assets/logo_dark?v=custom' },
+    { compact_icon_url: '/api/v1/enterprise/brand/assets/compact_icon?v=custom' },
+  ])('reuses a custom logo instead of inherited platform artwork: %j', (override) => {
+    const store = useEnterpriseBrandStore()
+    const customLogoUrl = Object.values(override)[0]
+    store.setBrand({
+      enterprise_name: '企业 A', title: '', body: '', slogan: '',
+      logo_url: '/brand/painuoyun-logo-light.svg',
+      logo_dark_url: '/brand/painuoyun-logo-dark.svg',
+      compact_icon_url: '/brand/painuoyun-icon.svg',
+      empty_illustration_url: '/brand/painuoyun-empty-state.svg',
+      background_url: '/logo.svg', background_content_type: '', background_sha256: '', background_size_bytes: 0,
+      ...override,
+    })
+
+    expect(store.lightLogoUrl).toBe(customLogoUrl)
+    expect(store.darkLogoUrl).toBe(customLogoUrl)
+    expect(store.compactIconUrl).toBe(customLogoUrl)
+    expect(store.faviconUrl).toBe(customLogoUrl)
+    expect(store.emptyIllustrationUrl).toBe(customLogoUrl)
+  })
+
   it('clears tenant brand on unbound host error without falling back to another tenant', async () => {
     getBrand.mockRejectedValueOnce(new Error('unbound host'))
     const store = useEnterpriseBrandStore()

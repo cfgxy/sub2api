@@ -7,6 +7,33 @@ export const DEFAULT_ENTERPRISE_TITLE = '企业工作台'
 export const DEFAULT_ENTERPRISE_BODY = '使用企业管理员或员工账号安全访问组织资源。'
 export const DEFAULT_ENTERPRISE_SLOGAN = '安全、统一的企业访问入口'
 
+const platformBrandArtwork = new Set([
+  '/logo.svg',
+  '/brand/painuoyun-logo-light.svg',
+  '/brand/painuoyun-logo-dark.svg',
+  '/brand/painuoyun-icon.svg',
+  '/brand/painuoyun-empty-state.svg',
+])
+
+export function resolveEnterpriseLogoAssets(brand: EnterpriseBrand | null) {
+  const light = brand?.logo_url || ''
+  const dark = brand?.logo_dark_url || ''
+  const compact = brand?.compact_icon_url || ''
+  const illustration = brand?.empty_illustration_url || ''
+  const isCustom = (url: string) => Boolean(url) && !platformBrandArtwork.has(url)
+  const customLogo = [light, dark, compact].find(isCustom)
+  if (customLogo) {
+    // A tenant can replace just one slot while the other slots still point to platform artwork.
+    return {
+      light: isCustom(light) ? light : customLogo,
+      dark: isCustom(dark) ? dark : customLogo,
+      compact: isCustom(compact) ? compact : customLogo,
+      illustration: isCustom(illustration) ? illustration : customLogo,
+    }
+  }
+  return { light, dark: dark || light, compact: compact || light, illustration: illustration || light }
+}
+
 function currentLocationHost(): string {
   if (typeof window === 'undefined') return ''
   return (window.location.host || '').trim().toLowerCase()
@@ -121,11 +148,12 @@ export const useEnterpriseBrandStore = defineStore('enterpriseBrand', () => {
   })
 
   const enterpriseName = computed(() => activeBrand.value?.enterprise_name || DEFAULT_ENTERPRISE_TITLE)
-  const lightLogoUrl = computed(() => activeBrand.value?.logo_url || '')
-  const darkLogoUrl = computed(() => activeBrand.value?.logo_dark_url || activeBrand.value?.logo_url || '')
-  const compactIconUrl = computed(() => activeBrand.value?.compact_icon_url || activeBrand.value?.logo_url || '')
-  const emptyIllustrationUrl = computed(() => activeBrand.value?.empty_illustration_url || activeBrand.value?.logo_url || '')
-  const faviconUrl = computed(() => activeBrand.value?.compact_icon_url || activeBrand.value?.logo_url || '')
+  const logoAssets = computed(() => resolveEnterpriseLogoAssets(activeBrand.value))
+  const lightLogoUrl = computed(() => logoAssets.value.light)
+  const darkLogoUrl = computed(() => logoAssets.value.dark)
+  const compactIconUrl = computed(() => logoAssets.value.compact)
+  const emptyIllustrationUrl = computed(() => logoAssets.value.illustration)
+  const faviconUrl = compactIconUrl
   const showCopyright = computed(() => activeBrand.value ? activeBrand.value.show_copyright !== false : false)
   const copyrightName = computed(() => activeBrand.value?.copyright_name || activeBrand.value?.enterprise_name || '')
   const isPainuoyunGradient = computed(() => activeBrand.value?.background_style === 'painuoyun_gradient')
