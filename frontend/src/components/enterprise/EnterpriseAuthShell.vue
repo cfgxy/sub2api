@@ -86,6 +86,7 @@ import {
   DEFAULT_ENTERPRISE_SLOGAN,
   DEFAULT_ENTERPRISE_TITLE,
   normalizeEnterpriseBrand,
+  resolveEnterpriseLogoAssets,
   useEnterpriseBrandStore,
 } from '@/stores/enterpriseBrand'
 import type { EnterpriseBrand } from '@/types/enterprise'
@@ -132,10 +133,11 @@ function verifyCustomBackground(url: string) {
 }
 
 const isPainuoyunGradient = computed(() => brand.background_style === 'painuoyun_gradient')
-const hasLogo = computed(() => Boolean(brand.logo_url))
-const lightLogoUrl = computed(() => brand.logo_url || '')
-const darkLogoUrl = computed(() => brand.logo_dark_url || brand.logo_url || '')
-const compactOrLightLogo = computed(() => brand.compact_icon_url || brand.logo_url || '')
+const logoAssets = computed(() => resolveEnterpriseLogoAssets(brand))
+const lightLogoUrl = computed(() => logoAssets.value.light)
+const darkLogoUrl = computed(() => logoAssets.value.dark)
+const compactOrLightLogo = computed(() => logoAssets.value.compact)
+const hasLogo = computed(() => Boolean(lightLogoUrl.value))
 const brandMonogram = computed(() => (brand.enterprise_name || 'E').trim().slice(0, 1).toUpperCase())
 const showBrandHeading = computed(() => {
   if (!brand.enterprise_name) return false

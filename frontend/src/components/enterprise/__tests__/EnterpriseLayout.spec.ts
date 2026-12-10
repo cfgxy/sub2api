@@ -160,6 +160,25 @@ describe('EnterpriseLayout（L1 外壳重制）', () => {
     wrapper.unmount()
   })
 
+  it('只上传深色 Logo 时，亮色和侧栏收起也不使用派诺云素材', async () => {
+    const { wrapper, app } = mountShell('enterprise_admin')
+    const logo = '/api/v1/enterprise/brand/assets/logo_dark?v=custom'
+    useEnterpriseBrandStore().setBrand({
+      enterprise_name: '代理商', title: '', body: '', slogan: '',
+      logo_url: '/brand/painuoyun-logo-light.svg',
+      logo_dark_url: logo,
+      compact_icon_url: '/brand/painuoyun-icon.svg',
+      background_url: '/logo.svg', background_content_type: '', background_sha256: '', background_size_bytes: 0,
+    })
+    await wrapper.vm.$nextTick()
+    const iconSources = () => wrapper.findAll('[data-testid="sidebar-brand-icon"] img').map(img => img.attributes('src'))
+    expect(iconSources()).toEqual([logo, logo])
+    app.sidebarCollapsed = true
+    await wrapper.vm.$nextTick()
+    expect(iconSources()).toEqual([logo, logo])
+    wrapper.unmount()
+  })
+
   it('非企业路径保持既有 Sub2API 侧栏品牌', () => {
     const { wrapper } = mountShell('enterprise_admin')
     expect(wrapper.text()).toContain('Sub2API')
