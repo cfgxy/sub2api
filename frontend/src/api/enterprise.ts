@@ -8,6 +8,7 @@ declare module 'axios' {
   }
 }
 import { getAPIBaseURL } from './url'
+import { optimizeEnterpriseLogo } from '@/features/enterprise/optimizeLogo'
 import type {
   EmployeeCreateInput,
   EmployeeUpdateInput,
@@ -404,7 +405,8 @@ export const enterpriseAPI = {
   terminateEmployee: (id: number) => data<{ success: boolean }>(enterpriseClient.delete(`/enterprise/admin/employees/${id}`)),
   getAdminBrand: (options?: EnterpriseReadOptions) => data<EnterpriseBrand>(enterpriseClient.get('/enterprise/admin/brand', suppressUnavailable(options))),
   updateBrand: (input: EnterpriseBrandUpdate) => data<EnterpriseBrand>(enterpriseClient.put('/enterprise/admin/brand', input)),
-  uploadBrandAsset: async (slot: EnterpriseBrandSlot, file: File) => {
+  uploadBrandAsset: async (slot: EnterpriseBrandSlot, original: File) => {
+    const file = await optimizeEnterpriseLogo(slot, original)
     const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
       const reader = new FileReader()
       reader.onload = () => resolve(reader.result as ArrayBuffer)

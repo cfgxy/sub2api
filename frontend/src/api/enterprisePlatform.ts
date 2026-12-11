@@ -1,4 +1,5 @@
 import { apiClient } from './client'
+import { optimizeEnterpriseLogo } from '@/features/enterprise/optimizeLogo'
 import type {
   EnterpriseBrandAsset,
   EnterpriseBrandOverride,
@@ -81,7 +82,8 @@ export const enterprisePlatformAPI = {
     apiClient.post<EnterpriseBrandPreset>(`/admin/enterprise-brand-presets/${id}/disable`).then((response) => response.data),
   enableBrandPreset: (id: string) =>
     apiClient.post<EnterpriseBrandPreset>(`/admin/enterprise-brand-presets/${id}/enable`).then((response) => response.data),
-  uploadBrandPresetAsset: async (slot: EnterpriseBrandSlot, file: File) => {
+  uploadBrandPresetAsset: async (slot: EnterpriseBrandSlot, original: File) => {
+    const file = await optimizeEnterpriseLogo(slot, original)
     const sha256 = await computeFileSHA256(file)
     const form = new FormData()
     form.append('slot', slot)

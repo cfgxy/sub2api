@@ -241,9 +241,9 @@ const isEnterpriseRoute = computed(() =>
   isEnterprisePortalRoute(route.path) || isEnterprisePortalRoute(window.location.pathname),
 )
 const activeBrand = computed(() => brandStore.activeBrand)
-const lightLogoUrl = computed(() => activeBrand.value?.logo_url || '')
-const darkLogoUrl = computed(() => activeBrand.value?.logo_dark_url || lightLogoUrl.value)
-const compactIconUrl = computed(() => activeBrand.value?.compact_icon_url || lightLogoUrl.value)
+const lightLogoUrl = computed(() => brandStore.lightLogoUrl)
+const darkLogoUrl = computed(() => brandStore.darkLogoUrl)
+const compactIconUrl = computed(() => brandStore.compactIconUrl)
 const isWordmarkOnly = computed(() => Boolean(lightLogoUrl.value) && lightLogoUrl.value.includes('painuoyun-logo-'))
 const brandDisplayName = computed(() => {
   if (activeBrand.value?.enterprise_name) return activeBrand.value.enterprise_name
