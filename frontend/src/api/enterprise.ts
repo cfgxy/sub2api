@@ -361,6 +361,7 @@ export const enterpriseAPI = {
   listSessions: (options?: EnterpriseReadOptions) => data<EnterpriseSession[]>(enterpriseClient.get('/enterprise/sessions', suppressUnavailable(options))),
   revokeSession: (id: string) => data<{ success: boolean }>(enterpriseClient.delete(`/enterprise/sessions/${id}`)),
   revokeAllSessions: () => data<{ success: boolean }>(enterpriseClient.delete('/enterprise/sessions')),
+  getGuideAPIEndpoint: () => data<{ base_url: string }>(enterpriseClient.get('/enterprise/guide/api-endpoint')),
   getCurrentKey: (options?: EnterpriseReadOptions) => data<EnterpriseEmployeeKey | null>(enterpriseClient.get('/enterprise/keys/current', suppressUnavailable(options))),
   getEmployeeHome: (options?: EnterpriseReadOptions) => data<EnterpriseEmployeeHome>(enterpriseClient.get('/enterprise/home', suppressUnavailable(options))),
   getEmployeeUsage: (options?: EnterpriseReadOptions) => data<EnterpriseEmployeeUsagePage>(enterpriseClient.get('/enterprise/usage/me', suppressUnavailable(options))),

@@ -2493,6 +2493,20 @@ func (s *Service) invalidateAuthCacheByKeys(ctx context.Context, keys []string) 
 	}
 }
 
+// guideAPIEndpoint reads from the tenant's assigned, platform-owned preset.
+// Tenants without an assigned preset keep the platform default.
+func (s *Service) guideAPIEndpoint(ctx context.Context, enterpriseID int64) (string, error) {
+	var endpoint string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COALESCE(preset.guide_api_base_url, defaults.guide_api_base_url)
+		FROM enterprises AS tenant
+		LEFT JOIN enterprise_branding AS brand ON brand.enterprise_id = tenant.id
+		LEFT JOIN enterprise_brand_presets AS preset ON preset.id = brand.source_preset_id
+		LEFT JOIN enterprise_brand_presets AS defaults ON defaults.code = 'painuoyun_default'
+		WHERE tenant.id = $1`, enterpriseID).Scan(&endpoint)
+	return endpoint, err
+}
+
 func (s *Service) GetBrand(ctx context.Context, enterpriseID int64) (*BrandInput, error) {
 	brand := new(BrandInput)
 	var rawSnapshot []byte
