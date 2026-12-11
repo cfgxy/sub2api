@@ -2,6 +2,7 @@
   <AuthLayout
     v-if="authLayout"
     enterprise
+    :split-layout="configurableLayout && brand.login_layout === 'split'"
     :show-copyright="brand.show_copyright"
     :copyright-name="brand.copyright_name || brand.enterprise_name"
   >
@@ -17,13 +18,13 @@
       />
     </template>
     <template #brand>
-      <div v-if="hasLogo" class="mx-auto flex h-12 items-center justify-center">
+      <div v-if="hasLogo" class="enterprise-auth-logo mx-auto flex h-12 items-center justify-center">
         <img :src="lightLogoUrl" :alt="brand.enterprise_name || '企业工作台'" class="h-10 w-auto max-w-[220px] object-contain dark:hidden" />
         <img :src="darkLogoUrl" :alt="brand.enterprise_name || '企业工作台'" class="hidden h-10 w-auto max-w-[220px] object-contain dark:block" />
       </div>
       <div
         v-else
-        class="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-lg font-bold text-white shadow-sm"
+        class="enterprise-auth-logo mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-lg font-bold text-white shadow-sm"
       >
         {{ brandMonogram }}
       </div>
@@ -91,7 +92,7 @@ import {
 } from '@/stores/enterpriseBrand'
 import type { EnterpriseBrand } from '@/types/enterprise'
 
-defineProps<{ authLayout?: boolean }>()
+defineProps<{ authLayout?: boolean; configurableLayout?: boolean }>()
 
 const brand = reactive<EnterpriseBrand>({
   enterprise_name: '企业工作台',

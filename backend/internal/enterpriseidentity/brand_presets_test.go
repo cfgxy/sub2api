@@ -109,7 +109,7 @@ func TestCreateEnterpriseWithPresetAndOverrideWritesIndependentSnapshot(t *testi
 	mock.ExpectQuery(`INSERT INTO enterprises`).WithArgs("Token1024", int64(99), "token1024.example.com", 1).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "dedicated", "status", "created_at"}).
 			AddRow(int64(18), "Token1024", "token1024.example.com", int64(99), "active", anchor))
-	mock.ExpectExec(`INSERT INTO enterprise_branding`).WithArgs(
+	mock.ExpectExec(`(?s)INSERT INTO enterprise_branding .*background_size_bytes, login_layout.*'split'`).WithArgs(
 		int64(18), presetID, sqlmock.AnyArg(),
 		"Token1024", "代理商门户", "使用企业管理员或员工账号安全访问组织资源。", "安全、统一的企业访问入口",
 		false, "", "neutral",

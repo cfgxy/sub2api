@@ -375,7 +375,7 @@ func TestReadBrandBackgroundFailsClosedOnIntegrityMismatch(t *testing.T) {
 func getBrandMockRow(enterpriseName, fallbackName, title, body, slogan string, showCopyright bool, copyrightName, bgStyle, bgObjectKey, bgAssetID, bgContentType, bgSHA256 string, bgSize int64) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"enterprise_name", "fallback_name", "title", "body", "slogan",
-		"show_copyright", "copyright_name", "background_style",
+		"show_copyright", "copyright_name", "background_style", "login_layout",
 		"background_object_key", "background_asset_id", "background_content_type", "background_sha256", "background_size_bytes",
 		"logo_asset_id", "logo_sha256", "logo_dark_asset_id", "logo_dark_sha256",
 		"compact_icon_asset_id", "compact_icon_sha256", "empty_illustration_asset_id", "empty_illustration_sha256",
@@ -383,7 +383,7 @@ func getBrandMockRow(enterpriseName, fallbackName, title, body, slogan string, s
 		"initial_snapshot",
 	}).AddRow(
 		enterpriseName, fallbackName, title, body, slogan,
-		showCopyright, copyrightName, bgStyle,
+		showCopyright, copyrightName, bgStyle, "stacked",
 		bgObjectKey, bgAssetID, bgContentType, bgSHA256, bgSize,
 		"", "", "", "", "", "", "", "",
 		"", "", "", "", "",
@@ -400,6 +400,7 @@ func TestGetBrandFallsBackPerEmptyField(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, defaultBrandEnterpriseName, brand.EnterpriseName)
 	require.Equal(t, "Acme Workspace", brand.Title)
+	require.Equal(t, "stacked", brand.LoginLayout)
 	require.Equal(t, defaultBrandBody, brand.Body)
 	require.Equal(t, "Build together", brand.Slogan)
 	require.Equal(t, defaultBrandBackgroundURL, brand.BackgroundURL)

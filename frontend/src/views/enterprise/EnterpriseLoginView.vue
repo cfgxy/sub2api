@@ -1,5 +1,5 @@
 <template>
-  <EnterpriseAuthShell auth-layout>
+  <EnterpriseAuthShell auth-layout configurable-layout>
     <div class="space-y-6">
       <header class="text-center">
         <p class="mb-1 text-xs font-semibold text-primary-600 dark:text-primary-400">企业登录</p>

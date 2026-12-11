@@ -158,6 +158,8 @@ export interface EnterpriseBrandSnapshot {
   background_static_path?: string
 }
 
+export type EnterpriseLoginLayout = 'stacked' | 'split'
+
 export interface EnterpriseBrand {
   enterprise_name: string
   title: string
@@ -166,6 +168,7 @@ export interface EnterpriseBrand {
   show_copyright?: boolean
   copyright_name?: string
   background_style?: string
+  login_layout?: EnterpriseLoginLayout
   logo_url?: string
   logo_dark_url?: string
   compact_icon_url?: string
@@ -189,6 +192,7 @@ export interface EnterpriseBrandUpdate {
   show_copyright?: boolean
   copyright_name?: string
   background_style?: string
+  login_layout?: EnterpriseLoginLayout
   background_url: string
   logo_url?: string
   logo_dark_url?: string

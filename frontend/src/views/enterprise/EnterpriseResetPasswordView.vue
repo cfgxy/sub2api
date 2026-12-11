@@ -1,5 +1,5 @@
 <template>
-  <EnterpriseAuthShell auth-layout>
+  <EnterpriseAuthShell auth-layout configurable-layout>
     <div class="space-y-6">
       <header class="text-center">
         <div class="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-300">

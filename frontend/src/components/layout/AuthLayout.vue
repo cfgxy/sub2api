@@ -1,5 +1,5 @@
 <template>
-  <div class="auth-layout" :class="{ 'auth-layout-enterprise': enterprise }">
+  <div class="auth-layout" :class="{ 'auth-layout-enterprise': enterprise, 'auth-layout-split': enterprise && splitLayout }">
     <slot name="background" />
     <div class="auth-content">
       <div v-if="$slots.brand || settingsLoaded" class="auth-brand">
@@ -26,6 +26,7 @@ import { sanitizeUrl } from '@/utils/url'
 const props = withDefaults(
   defineProps<{
     enterprise?: boolean
+    splitLayout?: boolean
     showCopyright?: boolean
     copyrightName?: string
   }>(),
@@ -63,4 +64,11 @@ onMounted(() => { if (!props.enterprise) appStore.fetchPublicSettings() })
 .auth-layout-enterprise .auth-brand p{@apply text-gray-500 dark:text-dark-400}
 .auth-layout-enterprise .auth-panel{@apply border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-800}
 .auth-layout-enterprise .auth-footer{@apply text-gray-500 dark:text-dark-400}
+@media(min-width:768px){
+  .auth-layout-split .auth-content{display:grid;max-width:1040px;grid-template-columns:minmax(0,1fr) minmax(340px,440px);column-gap:clamp(32px,6vw,90px);align-items:center}
+  .auth-layout-split .auth-brand{margin:0;text-align:left}
+  .auth-layout-split .auth-footer{grid-column:2}
+  .auth-layout-split .auth-brand :deep(.enterprise-auth-logo){margin-inline:0;justify-content:flex-start}
+  .auth-layout-split .auth-brand :deep(.enterprise-auth-logo img){height:48px}
+}
 </style>
