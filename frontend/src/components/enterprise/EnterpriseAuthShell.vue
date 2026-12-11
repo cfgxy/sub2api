@@ -229,9 +229,10 @@ onMounted(async () => {
 .enterprise-split-mark{display:grid;place-items:center;flex:none;width:2.45rem;height:2.45rem;border-radius:.72rem;background:#0d634f;color:#fff;font-weight:820;overflow:hidden}
 .enterprise-split-mark:has(img){background:transparent}
 .enterprise-split-mark img{width:100%;height:100%;object-fit:contain}
-.enterprise-split-lead{max-width:34rem;overflow-wrap:anywhere}
+.enterprise-split-lead{container-type:inline-size;max-width:34rem;overflow-wrap:anywhere}
 .enterprise-split-lead .enterprise-split-tag{margin:0 0 1rem;color:var(--split-accent);font-weight:720;letter-spacing:.1em;font-size:.86rem}
-.enterprise-split-lead h1{font-size:clamp(2.25rem,5.8vw,4rem);line-height:1.12;margin:0 0 1rem;letter-spacing:-.055em;color:var(--split-ink);font-weight:700}
+/* Keep 15 full-width glyphs on a line without clipping longer titles. */
+.enterprise-split-lead h1{font-size:2rem;font-size:min(2rem,6.4cqi);line-height:1.12;margin:0 0 1rem;letter-spacing:-.02em;color:var(--split-ink);font-weight:700}
 .enterprise-split-lead .enterprise-split-intro,.enterprise-split-lead .enterprise-split-slogan{margin:0;max-width:26rem;color:var(--split-muted);font-size:1rem}
 .enterprise-split-lead .enterprise-split-slogan{margin-top:.45rem;font-size:.9rem}
 .enterprise-split-notice{border-top:1px solid var(--split-line);padding-top:.95rem;margin:1.15rem 0 0;color:var(--split-ink);font-size:.9rem;font-weight:700}
