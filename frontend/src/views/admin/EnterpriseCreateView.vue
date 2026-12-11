@@ -147,7 +147,7 @@
               />
             </div>
             <EnterpriseBrandEditor
-              v-if="brandPresetsLoaded"
+              v-if="brandPresetsLoaded && selectedPresetId"
               v-model="brandEditor"
               form-title="品牌预览与初始调整"
               :disabled="saving"
@@ -208,7 +208,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import Input from '@/components/common/Input.vue'
@@ -238,6 +238,7 @@ const selectedUser = ref<AdminUser>()
 const brandPresets = ref<EnterpriseBrandPreset[]>([])
 const brandPresetsLoaded = ref(false)
 const selectedPresetId = ref('')
+const manualPresetSelection = ref(false)
 const uploadingBrandSlot = ref('')
 const brandValidationError = ref('')
 const brandAssetOverrides = reactive<Partial<Record<EnterpriseBrandSlot, string>>>({})
@@ -255,12 +256,7 @@ const brandEditor = ref<BrandEditorModel>({
   empty_illustration_url: '',
   background_url: '/logo.svg',
 })
-const presetOptions = computed<SelectOption[]>(() =>
-  brandPresets.value.map((preset) => ({
-    value: preset.id,
-    label: preset.is_default ? `${preset.name}` : preset.name,
-  })),
-)
+const token1024PresetCode = 'token1024_default'
 let searchSequence = 0
 const form = reactive<{ name: string; portal_host: string; dedicated_upstream_user_id: number | ''; seat_count: number; reason: string }>({ name: '', portal_host: '', dedicated_upstream_user_id: '', seat_count: 1, reason: '' })
 const errors = reactive({ name: '', portal_host: '', dedicated_upstream_user_id: '', seat_count: '', reason: '' })
@@ -302,10 +298,35 @@ function applySelectedPreset(preset: EnterpriseBrandPreset) {
   }
 }
 
+const isToken1024Host = computed(() => {
+  const host = form.portal_host.trim().toLowerCase().replace(/\.$/, '')
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.token1024\.top$/.test(host) &&
+    host !== 'www.token1024.top' && host !== 'api.token1024.top'
+})
+const eligiblePresets = computed(() => brandPresets.value.filter((preset) =>
+  preset.code !== token1024PresetCode || isToken1024Host.value,
+))
+const presetOptions = computed<SelectOption[]>(() => eligiblePresets.value.map((preset) => ({
+  value: preset.id,
+  label: preset.name,
+})))
+const automaticPreset = computed(() => isToken1024Host.value
+  ? eligiblePresets.value.find((preset) => preset.code === token1024PresetCode)
+  : eligiblePresets.value.find((preset) => preset.is_default),
+)
+
+watch([automaticPreset, eligiblePresets], ([preset, eligible]) => {
+  if (manualPresetSelection.value && eligible.some((item) => item.id === selectedPresetId.value)) return
+  manualPresetSelection.value = false
+  if (preset && preset.id !== selectedPresetId.value) applySelectedPreset(preset)
+  else if (!preset) selectedPresetId.value = ''
+})
+
 function onSelectPreset(value: SelectOption['value']) {
   const id = typeof value === 'string' ? value : String(value || '')
-  const matched = brandPresets.value.find((item) => item.id === id)
+  const matched = eligiblePresets.value.find((item) => item.id === id)
   if (matched) {
+    manualPresetSelection.value = true
     applySelectedPreset(matched)
   }
 }
@@ -372,11 +393,7 @@ onMounted(async () => {
     try {
       const presets = await enterprisePlatformAPI.listBrandPresets(false)
       brandPresets.value = presets
-      if (presets.length > 0) {
-        const defaultPreset = presets.find((item) => item.is_default) || presets[0]
-        applySelectedPreset(defaultPreset)
-        brandPresetsLoaded.value = true
-      }
+      brandPresetsLoaded.value = presets.length > 0
     } catch {
       brandPresets.value = []
     }
@@ -431,7 +448,7 @@ function validate() {
 
 async function submit() {
   if (!validate()) return
-  if (brandPresetsLoaded.value) {
+  if (brandPresetsLoaded.value && selectedPresetId.value) {
     brandValidationError.value = validateBrand({
       enterprise_name: brandEditor.value.enterprise_name,
       title: brandEditor.value.title,

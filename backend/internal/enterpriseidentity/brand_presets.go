@@ -33,6 +33,7 @@ const (
 	publicBrandAssetBaseURL     = "/api/v1/enterprise/brand/assets/"
 	platformBrandAssetBaseURL   = "/api/v1/admin/enterprise-brand-presets/assets/"
 	defaultPainuoyunPresetCode  = "painuoyun_default"
+	token1024PresetCode         = "token1024_default"
 	defaultPainuoyunLogoStatic  = "/brand/painuoyun-logo-light.svg"
 	defaultPainuoyunDarkStatic  = "/brand/painuoyun-logo-dark.svg"
 	defaultPainuoyunIconStatic  = "/brand/painuoyun-icon.svg"
@@ -41,8 +42,9 @@ const (
 )
 
 var (
-	presetCodePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-	errInvalidPreset  = infraerrors.BadRequest("INVALID_BRAND_PRESET", "enterprise brand preset is invalid")
+	presetCodePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	token1024HostPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.token1024\.top$`)
+	errInvalidPreset     = infraerrors.BadRequest("INVALID_BRAND_PRESET", "enterprise brand preset is invalid")
 )
 
 type BrandAssetSummary struct {
@@ -666,7 +668,7 @@ func (s *Service) UpdateBrandPreset(ctx context.Context, presetID string, raw Br
 		if existing.IsDefault && !*input.IsDefault {
 			return nil, errInvalidPreset
 		}
-		if *input.IsDefault && existing.Status != BrandPresetStatusActive {
+		if *input.IsDefault && (existing.Status != BrandPresetStatusActive || existing.Code == token1024PresetCode) {
 			return nil, errInvalidPreset
 		}
 		isDefault = *input.IsDefault
@@ -761,44 +763,42 @@ func (s *Service) SetBrandPresetStatus(ctx context.Context, presetID, status str
 	return &item, nil
 }
 
-func (s *Service) resolvePresetForCreateEnterprise(ctx context.Context, tx *sql.Tx, presetID string) (*BrandPreset, error) {
+func automaticBrandPresetCode(host string) string {
+	if host != "www.token1024.top" && host != "api.token1024.top" && token1024HostPattern.MatchString(host) {
+		return token1024PresetCode
+	}
+	return ""
+}
+
+func (s *Service) resolvePresetForCreateEnterprise(ctx context.Context, tx *sql.Tx, host, presetID string) (*BrandPreset, error) {
 	presetID = strings.TrimSpace(presetID)
+	presetCode := automaticBrandPresetCode(host)
+	const query = `
+		SELECT id::text, code, name, is_builtin, is_default, status,
+		       brand_name, title, body, slogan, show_copyright, copyright_name, background_style,
+		       COALESCE(logo_asset_id::text, ''), COALESCE(logo_dark_asset_id::text, ''),
+		       COALESCE(compact_icon_asset_id::text, ''), COALESCE(empty_illustration_asset_id::text, ''),
+		       COALESCE(background_asset_id::text, ''),
+		       logo_static_path, logo_dark_static_path, compact_icon_static_path,
+		       empty_illustration_static_path, background_static_path,
+		       created_at, updated_at
+		FROM enterprise_brand_presets`
 	var row *sql.Row
-	if presetID != "" {
+	switch {
+	case presetID != "":
 		if _, err := uuid.Parse(presetID); err != nil {
 			return nil, errInvalidPreset
 		}
-		row = tx.QueryRowContext(ctx, `
-			SELECT id::text, code, name, is_builtin, is_default, status,
-			       brand_name, title, body, slogan, show_copyright, copyright_name, background_style,
-			       COALESCE(logo_asset_id::text, ''), COALESCE(logo_dark_asset_id::text, ''),
-			       COALESCE(compact_icon_asset_id::text, ''), COALESCE(empty_illustration_asset_id::text, ''),
-			       COALESCE(background_asset_id::text, ''),
-			       logo_static_path, logo_dark_static_path, compact_icon_static_path,
-			       empty_illustration_static_path, background_static_path,
-			       created_at, updated_at
-			FROM enterprise_brand_presets
-			WHERE id = $1
-		`, presetID)
-	} else {
-		row = tx.QueryRowContext(ctx, `
-			SELECT id::text, code, name, is_builtin, is_default, status,
-			       brand_name, title, body, slogan, show_copyright, copyright_name, background_style,
-			       COALESCE(logo_asset_id::text, ''), COALESCE(logo_dark_asset_id::text, ''),
-			       COALESCE(compact_icon_asset_id::text, ''), COALESCE(empty_illustration_asset_id::text, ''),
-			       COALESCE(background_asset_id::text, ''),
-			       logo_static_path, logo_dark_static_path, compact_icon_static_path,
-			       empty_illustration_static_path, background_static_path,
-			       created_at, updated_at
-			FROM enterprise_brand_presets
-			WHERE is_default = TRUE AND status = 'active'
-			LIMIT 1
-		`)
+		row = tx.QueryRowContext(ctx, query+` WHERE id = $1`, presetID)
+	case presetCode != "":
+		row = tx.QueryRowContext(ctx, query+` WHERE code = $1`, presetCode)
+	default:
+		row = tx.QueryRowContext(ctx, query+` WHERE is_default = TRUE AND status = 'active' LIMIT 1`)
 	}
 	preset, err := scanBrandPreset(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			if presetID != "" {
+			if presetID != "" || presetCode != "" {
 				return nil, errInvalidPreset
 			}
 			// Fallback default if preset table was not seeded in a synthetic test.
@@ -818,7 +818,7 @@ func (s *Service) resolvePresetForCreateEnterprise(ctx context.Context, tx *sql.
 		}
 		return nil, err
 	}
-	if preset.Status != BrandPresetStatusActive {
+	if preset.Status != BrandPresetStatusActive || (preset.Code == token1024PresetCode && presetCode != token1024PresetCode) {
 		return nil, errInvalidPreset
 	}
 	return &preset, nil

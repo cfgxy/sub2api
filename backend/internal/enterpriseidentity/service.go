@@ -519,7 +519,7 @@ func (s *Service) CreateEnterprise(ctx context.Context, input CreateEnterpriseIn
 		observedWindowStart = upstreamAnchor.Time
 	}
 
-	preset, err := s.resolvePresetForCreateEnterprise(ctx, tx, input.BrandPresetID)
+	preset, err := s.resolvePresetForCreateEnterprise(ctx, tx, input.Host, input.BrandPresetID)
 	if err != nil {
 		return nil, err
 	}
