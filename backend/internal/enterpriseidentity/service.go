@@ -340,37 +340,38 @@ type EmployeeUsageQuery struct {
 }
 
 type BrandInput struct {
-	EnterpriseName         string         `json:"enterprise_name"`
-	Title                  string         `json:"title"`
-	Body                   string         `json:"body"`
-	Slogan                 string         `json:"slogan"`
-	ShowCopyright          bool           `json:"show_copyright"`
-	CopyrightName          string         `json:"copyright_name"`
-	BackgroundStyle        string         `json:"background_style"`
-	BackgroundObjectKey    string         `json:"-"`
-	BackgroundAssetID      string         `json:"-"`
-	LogoAssetID            string         `json:"-"`
-	LogoDarkAssetID        string         `json:"-"`
-	CompactIconAssetID     string         `json:"-"`
-	EmptyIllusAssetID      string         `json:"-"`
-	LogoStaticPath         string         `json:"-"`
-	LogoDarkStaticPath     string         `json:"-"`
-	CompactIconStaticPath  string         `json:"-"`
-	EmptyIllusStaticPath   string         `json:"-"`
-	BackgroundStaticPath   string         `json:"-"`
-	LogoURL                string         `json:"logo_url"`
-	LogoDarkURL            string         `json:"logo_dark_url"`
-	CompactIconURL         string         `json:"compact_icon_url"`
-	EmptyIllustrationURL   string         `json:"empty_illustration_url"`
-	LogoSHA256             string         `json:"logo_sha256"`
-	LogoDarkSHA256         string         `json:"logo_dark_sha256"`
-	CompactIconSHA256      string         `json:"compact_icon_sha256"`
-	EmptyIllustrationSHA256 string        `json:"empty_illustration_sha256"`
-	BackgroundURL          string         `json:"background_url"`
-	BackgroundContentType  string         `json:"background_content_type"`
-	BackgroundSHA256       string         `json:"background_sha256"`
-	BackgroundSize         int64          `json:"background_size_bytes"`
-	Defaults               *BrandSnapshot `json:"defaults,omitempty"`
+	EnterpriseName          string         `json:"enterprise_name"`
+	Title                   string         `json:"title"`
+	Body                    string         `json:"body"`
+	Slogan                  string         `json:"slogan"`
+	ShowCopyright           bool           `json:"show_copyright"`
+	CopyrightName           string         `json:"copyright_name"`
+	BackgroundStyle         string         `json:"background_style"`
+	LoginLayout             string         `json:"login_layout"`
+	BackgroundObjectKey     string         `json:"-"`
+	BackgroundAssetID       string         `json:"-"`
+	LogoAssetID             string         `json:"-"`
+	LogoDarkAssetID         string         `json:"-"`
+	CompactIconAssetID      string         `json:"-"`
+	EmptyIllusAssetID       string         `json:"-"`
+	LogoStaticPath          string         `json:"-"`
+	LogoDarkStaticPath      string         `json:"-"`
+	CompactIconStaticPath   string         `json:"-"`
+	EmptyIllusStaticPath    string         `json:"-"`
+	BackgroundStaticPath    string         `json:"-"`
+	LogoURL                 string         `json:"logo_url"`
+	LogoDarkURL             string         `json:"logo_dark_url"`
+	CompactIconURL          string         `json:"compact_icon_url"`
+	EmptyIllustrationURL    string         `json:"empty_illustration_url"`
+	LogoSHA256              string         `json:"logo_sha256"`
+	LogoDarkSHA256          string         `json:"logo_dark_sha256"`
+	CompactIconSHA256       string         `json:"compact_icon_sha256"`
+	EmptyIllustrationSHA256 string         `json:"empty_illustration_sha256"`
+	BackgroundURL           string         `json:"background_url"`
+	BackgroundContentType   string         `json:"background_content_type"`
+	BackgroundSHA256        string         `json:"background_sha256"`
+	BackgroundSize          int64          `json:"background_size_bytes"`
+	Defaults                *BrandSnapshot `json:"defaults,omitempty"`
 }
 
 func NewService(db *sql.DB, cfg *config.Config, mailer *platformservice.EmailService, imageStorageSettings *platformservice.ImageStorageSettingService, authCacheInvalidator APIKeyAuthCacheInvalidator) *Service {
@@ -2515,7 +2516,7 @@ func (s *Service) GetBrand(ctx context.Context, enterpriseID int64) (*BrandInput
 		SELECT COALESCE(NULLIF(BTRIM(branding.enterprise_name), ''), enterprise.name, ''), enterprise.name,
 		       COALESCE(branding.title, ''), COALESCE(branding.body, ''), COALESCE(branding.slogan, ''),
 		       COALESCE(branding.show_copyright, TRUE), COALESCE(branding.copyright_name, ''),
-		       COALESCE(branding.background_style, 'painuoyun_gradient'),
+		       COALESCE(branding.background_style, 'painuoyun_gradient'), COALESCE(branding.login_layout, 'stacked'),
 		       COALESCE(branding.background_object_key, ''), COALESCE(branding.background_asset_id::text, ''), COALESCE(branding.background_content_type, ''),
 		       COALESCE(branding.background_sha256, ''), COALESCE(branding.background_size_bytes, 0),
 		       COALESCE(branding.logo_asset_id::text, ''), COALESCE(logo_asset.sha256, ''),
@@ -2536,7 +2537,7 @@ func (s *Service) GetBrand(ctx context.Context, enterpriseID int64) (*BrandInput
 	`, enterpriseID).Scan(
 		&brand.EnterpriseName, &enterpriseNameFallback,
 		&brand.Title, &brand.Body, &brand.Slogan,
-		&brand.ShowCopyright, &brand.CopyrightName, &brand.BackgroundStyle,
+		&brand.ShowCopyright, &brand.CopyrightName, &brand.BackgroundStyle, &brand.LoginLayout,
 		&brand.BackgroundObjectKey, &brand.BackgroundAssetID, &brand.BackgroundContentType,
 		&brand.BackgroundSHA256, &brand.BackgroundSize,
 		&brand.LogoAssetID, &brand.LogoSHA256,

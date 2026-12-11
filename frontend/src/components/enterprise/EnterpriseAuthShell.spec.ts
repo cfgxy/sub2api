@@ -41,7 +41,7 @@ const brandResponse = {
 
 const originalLocation = window.location
 
-async function mountShell(hostname = originalLocation.hostname, pathname = '/enterprise/login', props: { authLayout?: boolean } = {}) {
+async function mountShell(hostname = originalLocation.hostname, pathname = '/enterprise/login', props: { authLayout?: boolean; configurableLayout?: boolean } = {}) {
   Object.defineProperty(window, 'location', {
     configurable: true,
     value: { ...originalLocation, host: hostname, hostname, pathname },
@@ -64,6 +64,28 @@ afterEach(() => {
 })
 
 describe('EnterpriseAuthShell brand background & normalization', () => {
+  it.each([
+    ['split', true, true],
+    ['stacked', true, false],
+    [undefined, true, false],
+    ['split', false, false],
+  ] as const)('applies the layout %s only on opted-in auth screens', async (loginLayout, configurableLayout, expectSplit) => {
+    getBrand.mockResolvedValue({ ...brandResponse, login_layout: loginLayout, background_url: '/logo.svg', logo_url: '/brand/acme.png' })
+    const wrapper = await mountShell('tenant.example.com', '/enterprise/login', { authLayout: true, configurableLayout })
+    await flushPromises()
+    expect(wrapper.find('.auth-layout-split').exists()).toBe(expectSplit)
+    expect(wrapper.get('.enterprise-auth-logo img').attributes('src')).toBe('/brand/acme.png')
+    expect(wrapper.get('.auth-panel').text()).toContain('登录表单')
+    expect(wrapper.find('.auth-masthead').exists()).toBe(expectSplit)
+    if (expectSplit) {
+      expect(wrapper.get('.auth-masthead').text()).toContain('Acme')
+      expect(wrapper.get('.auth-brand h1').text()).toBe('Acme 工作台')
+      expect(wrapper.get('.auth-panel [data-testid="enterprise-safety-notice"]').text()).toContain('仅限授权企业成员访问')
+      expect(wrapper.find('.enterprise-auth-background').exists()).toBe(false)
+    }
+    expect(wrapper.get('[data-testid="enterprise-safety-notice"]').text()).toContain('仅限授权企业成员访问')
+    wrapper.unmount()
+  })
   it('applies the controlled background resource and its content hash once the image is verified loadable', async () => {
     FakeImage.behavior = (image) => image.onload?.()
     vi.stubGlobal('Image', FakeImage)

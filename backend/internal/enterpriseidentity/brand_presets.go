@@ -30,14 +30,14 @@ const (
 	BrandPresetStatusActive   = "active"
 	BrandPresetStatusDisabled = "disabled"
 
-	publicBrandAssetBaseURL      = "/api/v1/enterprise/brand/assets/"
-	platformBrandAssetBaseURL    = "/api/v1/admin/enterprise-brand-presets/assets/"
-	defaultPainuoyunPresetCode   = "painuoyun_default"
-	defaultPainuoyunLogoStatic   = "/brand/painuoyun-logo-light.svg"
-	defaultPainuoyunDarkStatic   = "/brand/painuoyun-logo-dark.svg"
-	defaultPainuoyunIconStatic   = "/brand/painuoyun-icon.svg"
-	defaultPainuoyunEmptyStatic  = "/brand/painuoyun-empty-state.svg"
-	defaultBrandCopyrightName    = "派诺云"
+	publicBrandAssetBaseURL     = "/api/v1/enterprise/brand/assets/"
+	platformBrandAssetBaseURL   = "/api/v1/admin/enterprise-brand-presets/assets/"
+	defaultPainuoyunPresetCode  = "painuoyun_default"
+	defaultPainuoyunLogoStatic  = "/brand/painuoyun-logo-light.svg"
+	defaultPainuoyunDarkStatic  = "/brand/painuoyun-logo-dark.svg"
+	defaultPainuoyunIconStatic  = "/brand/painuoyun-icon.svg"
+	defaultPainuoyunEmptyStatic = "/brand/painuoyun-empty-state.svg"
+	defaultBrandCopyrightName   = "派诺云"
 )
 
 var (
@@ -152,18 +152,19 @@ type EnterpriseBrandOverride struct {
 }
 
 type BrandUpdateInput struct {
-	EnterpriseName string  `json:"enterprise_name"`
-	Title          string  `json:"title"`
-	Body           string  `json:"body"`
-	Slogan         string  `json:"slogan"`
-	ShowCopyright  *bool   `json:"show_copyright"`
-	CopyrightName  *string `json:"copyright_name"`
+	EnterpriseName  string  `json:"enterprise_name"`
+	Title           string  `json:"title"`
+	Body            string  `json:"body"`
+	Slogan          string  `json:"slogan"`
+	ShowCopyright   *bool   `json:"show_copyright"`
+	CopyrightName   *string `json:"copyright_name"`
 	BackgroundStyle *string `json:"background_style"`
-	BackgroundURL  string  `json:"background_url"`
-	LogoURL        *string `json:"logo_url"`
-	LogoDarkURL    *string `json:"logo_dark_url"`
-	CompactIconURL *string `json:"compact_icon_url"`
-	EmptyIllusURL  *string `json:"empty_illustration_url"`
+	LoginLayout     *string `json:"login_layout"`
+	BackgroundURL   string  `json:"background_url"`
+	LogoURL         *string `json:"logo_url"`
+	LogoDarkURL     *string `json:"logo_dark_url"`
+	CompactIconURL  *string `json:"compact_icon_url"`
+	EmptyIllusURL   *string `json:"empty_illustration_url"`
 }
 
 func isValidBrandSlot(slot string) bool {
@@ -963,14 +964,14 @@ func (s *Service) initializeEnterpriseBrandingTx(ctx context.Context, tx *sql.Tx
 			show_copyright, copyright_name, background_style,
 			logo_asset_id, logo_dark_asset_id, compact_icon_asset_id, empty_illustration_asset_id, background_asset_id,
 			logo_static_path, logo_dark_static_path, compact_icon_static_path, empty_illustration_static_path, background_static_path,
-			background_content_type, background_sha256, background_size_bytes
+			background_content_type, background_sha256, background_size_bytes, login_layout
 		) VALUES (
 			$1, $2, $3::jsonb,
 			$4, $5, $6, $7,
 			$8, $9, $10,
 			$11, $12, $13, $14, $15,
 			$16, $17, $18, $19, $20,
-			$21, $22, $23
+			$21, $22, $23, 'split'
 		)
 	`, enterpriseID, nullableUUIDParam(sourcePresetID), string(snapJSON),
 		snap.EnterpriseName, snap.Title, snap.Body, snap.Slogan,
@@ -1102,6 +1103,9 @@ func (s *Service) ReadBrandAsset(ctx context.Context, enterpriseID int64, slot s
 }
 
 func (s *Service) PutBrandFields(ctx context.Context, enterpriseID int64, input BrandUpdateInput) (*BrandInput, error) {
+	if input.LoginLayout != nil && *input.LoginLayout != "stacked" && *input.LoginLayout != "split" {
+		return nil, errInvalidBrand
+	}
 	current, err := s.GetBrand(ctx, enterpriseID)
 	if err != nil {
 		return nil, err
@@ -1153,8 +1157,8 @@ func (s *Service) PutBrandFields(ctx context.Context, enterpriseID int64, input 
 	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO enterprise_branding (enterprise_id, enterprise_name, title, body, slogan, show_copyright, copyright_name, background_style)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO enterprise_branding (enterprise_id, enterprise_name, title, body, slogan, show_copyright, copyright_name, background_style, login_layout)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text, 'stacked'))
 		ON CONFLICT (enterprise_id) DO UPDATE SET
 			enterprise_name = EXCLUDED.enterprise_name,
 			title = EXCLUDED.title,
@@ -1163,8 +1167,9 @@ func (s *Service) PutBrandFields(ctx context.Context, enterpriseID int64, input 
 			show_copyright = EXCLUDED.show_copyright,
 			copyright_name = EXCLUDED.copyright_name,
 			background_style = EXCLUDED.background_style,
+			login_layout = COALESCE($9::text, enterprise_branding.login_layout),
 			updated_at = NOW()
-	`, enterpriseID, enterpriseName, title, body, slogan, showCopyright, copyrightName, backgroundStyle); err != nil {
+	`, enterpriseID, enterpriseName, title, body, slogan, showCopyright, copyrightName, backgroundStyle, input.LoginLayout); err != nil {
 		return nil, err
 	}
 
@@ -1206,7 +1211,7 @@ func (s *Service) PutBrandFields(ctx context.Context, enterpriseID int64, input 
 
 	if err := writeAuditEvent(ctx, tx, enterpriseID, "brand.updated", "enterprise_branding", &enterpriseID, map[string]any{
 		"result": "success",
-		"fields": []string{"enterprise_name", "title", "body", "slogan", "show_copyright", "copyright_name", "background_style", "assets"},
+		"fields": []string{"enterprise_name", "title", "body", "slogan", "show_copyright", "copyright_name", "background_style", "login_layout", "assets"},
 	}); err != nil {
 		return nil, err
 	}

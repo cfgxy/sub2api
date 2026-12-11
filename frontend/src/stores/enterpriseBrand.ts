@@ -48,6 +48,7 @@ export function normalizeEnterpriseBrand(response: EnterpriseBrand): EnterpriseB
     show_copyright: response.show_copyright ?? true,
     copyright_name: response.copyright_name?.trim() || '',
     background_style: response.background_style || 'neutral',
+    login_layout: response.login_layout === 'split' ? 'split' : 'stacked',
     logo_url: response.logo_url?.trim() || '',
     logo_dark_url: response.logo_dark_url?.trim() || '',
     compact_icon_url: response.compact_icon_url?.trim() || '',

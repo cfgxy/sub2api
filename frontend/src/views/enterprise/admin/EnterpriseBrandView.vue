@@ -27,6 +27,7 @@
       :uploading-slot="uploadingSlot"
       :validation-error="validationError"
       :show-restore-actions="true"
+      show-login-layout
       @upload-slot="uploadSlot"
       @restore-slot="restoreSlot"
     />
@@ -95,6 +96,7 @@ function applyBrand(response: EnterpriseBrand) {
     show_copyright: response.show_copyright ?? true,
     copyright_name: response.copyright_name || '',
     background_style: response.background_style || 'neutral',
+    login_layout: response.login_layout === 'split' ? 'split' : 'stacked',
     logo_url: response.logo_url || '',
     logo_dark_url: response.logo_dark_url || '',
     compact_icon_url: response.compact_icon_url || '',
@@ -151,7 +153,9 @@ async function uploadSlot(slot: EnterpriseBrandSlot, file: File) {
       }
       if (getActivePinia() && enterpriseAPI.getAdminBrand) {
         try {
+          const layout = editorModel.value.login_layout
           applyBrand(await enterpriseAPI.getAdminBrand({ suppressUnavailableRedirect: true }))
+          if (layout) editorModel.value.login_layout = layout
         } catch { /* ignore */ }
       }
     }
@@ -224,6 +228,7 @@ async function save() {
       show_copyright: editorModel.value.show_copyright,
       copyright_name: editorModel.value.copyright_name,
       background_style: editorModel.value.background_style,
+      login_layout: editorModel.value.login_layout,
       background_url: editorModel.value.background_url,
     })
     applyBrand(saved)

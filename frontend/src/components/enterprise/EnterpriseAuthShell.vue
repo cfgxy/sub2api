@@ -2,11 +2,13 @@
   <AuthLayout
     v-if="authLayout"
     enterprise
+    :split-layout="splitLayout"
     :show-copyright="brand.show_copyright"
     :copyright-name="brand.copyright_name || brand.enterprise_name"
   >
     <template #background>
       <div
+        v-if="!splitLayout || usingCustomBackground || hasPresetBackground"
         class="enterprise-auth-background"
         :class="{
           'painuoyun-default-background': isPainuoyunGradient && !usingCustomBackground,
@@ -16,37 +18,61 @@
         aria-hidden="true"
       />
     </template>
-    <template #brand>
-      <div v-if="hasLogo" class="mx-auto flex h-12 items-center justify-center">
-        <img :src="lightLogoUrl" :alt="brand.enterprise_name || '企业工作台'" class="h-10 w-auto max-w-[220px] object-contain dark:hidden" />
-        <img :src="darkLogoUrl" :alt="brand.enterprise_name || '企业工作台'" class="hidden h-10 w-auto max-w-[220px] object-contain dark:block" />
-      </div>
-      <div
-        v-else
-        class="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-lg font-bold text-white shadow-sm"
-      >
-        {{ brandMonogram }}
-      </div>
-      <h1
-        v-if="showBrandHeading"
-        class="mt-3 text-2xl font-bold text-gray-900 dark:text-gray-100"
-      >
-        {{ brand.enterprise_name }}
-      </h1>
-      <p v-if="brand.slogan" class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ brand.slogan }}</p>
-      <div
-        v-if="brand.title || brand.body"
-        data-testid="enterprise-brand-intro"
-        class="mt-3 rounded-lg border border-gray-200/70 bg-white/80 px-3.5 py-2.5 text-left backdrop-blur-sm dark:border-dark-700/70 dark:bg-dark-800/80"
-      >
-        <p v-if="brand.title" class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ brand.title }}</p>
-        <p v-if="brand.body" class="mt-0.5 text-xs leading-5 text-gray-600 dark:text-dark-300">{{ brand.body }}</p>
+    <template #masthead>
+      <div v-if="splitLayout" class="enterprise-split-masthead">
+        <span class="enterprise-auth-logo enterprise-split-mark">
+          <template v-if="hasLogo">
+            <img :src="lightLogoUrl" alt="" class="dark:hidden" />
+            <img :src="darkLogoUrl" alt="" class="hidden dark:block" />
+          </template>
+          <span v-else aria-hidden="true">{{ brandMonogram }}</span>
+        </span>
+        <span>{{ brand.enterprise_name }}</span>
       </div>
     </template>
+    <template #brand>
+      <div v-if="splitLayout" class="enterprise-split-lead" data-testid="enterprise-brand-intro">
+        <p class="enterprise-split-tag">{{ brand.enterprise_name }} 企业 AI 服务</p>
+        <h1>{{ brand.title }}</h1>
+        <p v-if="brand.body" class="enterprise-split-intro">{{ brand.body }}</p>
+        <p v-if="brand.slogan" class="enterprise-split-slogan">{{ brand.slogan }}</p>
+      </div>
+      <template v-else>
+        <div v-if="hasLogo" class="enterprise-auth-logo mx-auto flex h-12 items-center justify-center">
+          <img :src="lightLogoUrl" :alt="brand.enterprise_name || '企业工作台'" class="h-10 w-auto max-w-[220px] object-contain dark:hidden" />
+          <img :src="darkLogoUrl" :alt="brand.enterprise_name || '企业工作台'" class="hidden h-10 w-auto max-w-[220px] object-contain dark:block" />
+        </div>
+        <div
+          v-else
+          class="enterprise-auth-logo mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-lg font-bold text-white shadow-sm"
+        >
+          {{ brandMonogram }}
+        </div>
+        <h1
+          v-if="showBrandHeading"
+          class="mt-3 text-2xl font-bold text-gray-900 dark:text-gray-100"
+        >
+          {{ brand.enterprise_name }}
+        </h1>
+        <p v-if="brand.slogan" class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ brand.slogan }}</p>
+        <div
+          v-if="brand.title || brand.body"
+          data-testid="enterprise-brand-intro"
+          class="mt-3 rounded-lg border border-gray-200/70 bg-white/80 px-3.5 py-2.5 text-left backdrop-blur-sm dark:border-dark-700/70 dark:bg-dark-800/80"
+        >
+          <p v-if="brand.title" class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ brand.title }}</p>
+          <p v-if="brand.body" class="mt-0.5 text-xs leading-5 text-gray-600 dark:text-dark-300">{{ brand.body }}</p>
+        </div>
+      </template>
+    </template>
     <slot />
+    <template #panel-notice>
+      <p v-if="splitLayout" class="enterprise-split-notice" data-testid="enterprise-safety-notice">仅限授权企业成员访问</p>
+    </template>
     <template #footer>
       <slot name="footer" />
-      <p class="mt-2" data-testid="enterprise-safety-notice">仅限授权企业成员访问</p>
+      <p v-if="splitLayout" class="enterprise-split-help">无法登录？请联系您的企业管理员。</p>
+      <p v-else class="mt-2" data-testid="enterprise-safety-notice">仅限授权企业成员访问</p>
     </template>
   </AuthLayout>
   <main v-else class="enterprise-auth">
@@ -91,7 +117,7 @@ import {
 } from '@/stores/enterpriseBrand'
 import type { EnterpriseBrand } from '@/types/enterprise'
 
-defineProps<{ authLayout?: boolean }>()
+const props = defineProps<{ authLayout?: boolean; configurableLayout?: boolean }>()
 
 const brand = reactive<EnterpriseBrand>({
   enterprise_name: '企业工作台',
@@ -112,6 +138,8 @@ const brand = reactive<EnterpriseBrand>({
 })
 
 const customBackgroundVerified = ref(false)
+const splitLayout = computed(() => props.configurableLayout === true && brand.login_layout === 'split')
+const hasPresetBackground = computed(() => Boolean(brand.background_url?.startsWith('/brand/')))
 
 function applyBrand(response: EnterpriseBrand) {
   const normalized = normalizeEnterpriseBrand(response)
@@ -197,6 +225,19 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.enterprise-split-masthead{display:flex;align-items:center;gap:.7rem;font-weight:740;letter-spacing:.01em;overflow-wrap:anywhere}
+.enterprise-split-mark{display:grid;place-items:center;flex:none;width:2.45rem;height:2.45rem;border-radius:.72rem;background:#0d634f;color:#fff;font-weight:820;overflow:hidden}
+.enterprise-split-mark:has(img){background:transparent}
+.enterprise-split-mark img{width:100%;height:100%;object-fit:contain}
+.enterprise-split-lead{container-type:inline-size;max-width:34rem;overflow-wrap:anywhere}
+.enterprise-split-lead .enterprise-split-tag{margin:0 0 1rem;color:var(--split-accent);font-weight:720;letter-spacing:.1em;font-size:.86rem}
+/* Keep 12 full-width glyphs on a line without clipping longer titles. */
+.enterprise-split-lead h1{font-size:2.5rem;font-size:min(2.5rem,8cqi);line-height:1.12;margin:0 0 1rem;letter-spacing:-.02em;color:var(--split-ink);font-weight:700}
+.enterprise-split-lead .enterprise-split-intro,.enterprise-split-lead .enterprise-split-slogan{margin:0;max-width:26rem;color:var(--split-muted);font-size:1rem}
+.enterprise-split-lead .enterprise-split-slogan{margin-top:.45rem;font-size:.9rem}
+.enterprise-split-notice{border-top:1px solid var(--split-line);padding-top:.95rem;margin:1.15rem 0 0;color:var(--split-ink);font-size:.9rem;font-weight:700}
+.enterprise-split-help{margin:.5rem 0 0;color:var(--split-muted)}
+@media(max-width:767px){.enterprise-split-lead .enterprise-split-tag{margin-bottom:.45rem}.enterprise-split-lead h1{margin-bottom:.65rem}}
 .enterprise-auth-background{position:absolute;inset:0;z-index:0;background-position:center;background-size:cover;background-repeat:no-repeat;pointer-events:none;opacity:.08}
 .enterprise-auth-background.has-custom-background{opacity:.35}
 .enterprise-auth-background.painuoyun-default-background,.auth-background.painuoyun-default-background{opacity:1;background:radial-gradient(circle at 18% 14%,rgba(94,234,212,.5),transparent 28%),linear-gradient(135deg,#f0fdfa,#ccfbf1 52%,#99f6e4)}

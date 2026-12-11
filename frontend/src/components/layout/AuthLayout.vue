@@ -1,7 +1,8 @@
 <template>
-  <div class="auth-layout" :class="{ 'auth-layout-enterprise': enterprise }">
+  <div class="auth-layout" :class="{ 'auth-layout-enterprise': enterprise, 'auth-layout-split': enterprise && splitLayout }">
     <slot name="background" />
     <div class="auth-content">
+      <header v-if="enterprise && splitLayout" class="auth-masthead"><slot name="masthead" /></header>
       <div v-if="$slots.brand || settingsLoaded" class="auth-brand">
         <slot name="brand">
           <div class="auth-logo"><img :src="siteLogo || '/logo.svg'" alt="Logo" /></div>
@@ -9,7 +10,10 @@
           <p>{{ siteSubtitle }}</p>
         </slot>
       </div>
-      <div class="auth-panel"><slot /></div>
+      <div class="auth-panel">
+        <slot />
+        <slot v-if="enterprise && splitLayout" name="panel-notice" />
+      </div>
       <div class="auth-footer">
         <slot name="footer" />
         <p v-if="shouldShowCopyright" data-testid="auth-copyright">© {{ currentYear }} {{ footerSiteName }}</p>
@@ -26,6 +30,7 @@ import { sanitizeUrl } from '@/utils/url'
 const props = withDefaults(
   defineProps<{
     enterprise?: boolean
+    splitLayout?: boolean
     showCopyright?: boolean
     copyrightName?: string
   }>(),
@@ -63,4 +68,35 @@ onMounted(() => { if (!props.enterprise) appStore.fetchPublicSettings() })
 .auth-layout-enterprise .auth-brand p{@apply text-gray-500 dark:text-dark-400}
 .auth-layout-enterprise .auth-panel{@apply border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-800}
 .auth-layout-enterprise .auth-footer{@apply text-gray-500 dark:text-dark-400}
+.auth-layout-split{
+  --split-ink:#152d29;--split-muted:#4b655d;--split-accent:#066654;--split-line:#c9d9d4;--split-paper:#fff;--split-input:#839f94;
+  padding:0;color:var(--split-ink);font:16px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  background:radial-gradient(ellipse at 27% 21%,#e6fcf1 0,transparent 48%),linear-gradient(145deg,#f4fbf8,#e8f1ef);
+}
+:global(.dark) .auth-layout-split{
+  --split-ink:#edf8f4;--split-muted:#adcdc3;--split-accent:#88dbc4;--split-line:#405f56;--split-paper:#122e28;--split-input:#6c8d83;
+  background:radial-gradient(ellipse at 27% 21%,#173f34 0,transparent 48%),linear-gradient(145deg,#0c231e,#142b26);
+}
+.auth-layout-split .auth-content{
+  display:grid;max-width:75rem;min-height:100vh;min-height:100dvh;padding:clamp(1.15rem,4vw,3rem);
+  grid-template-columns:minmax(0,1fr) minmax(0,27rem);grid-template-rows:auto minmax(min-content,1fr) auto;
+  grid-template-areas:"masthead masthead" "brand panel" "footer footer";
+  column-gap:clamp(2rem,8vw,7rem);align-items:center;
+}
+.auth-layout-split .auth-masthead{grid-area:masthead}
+.auth-layout-split .auth-brand{grid-area:brand;margin:0;text-align:left;min-width:0;padding-block:clamp(2rem,7vh,5rem)}
+.auth-layout-split .auth-panel{grid-area:panel;min-width:0;padding:clamp(1.3rem,5vw,2rem);border:1px solid var(--split-line);border-radius:1.25rem;background:var(--split-paper);box-shadow:0 1rem 3rem #183c3020;margin-block:clamp(2rem,7vh,5rem)}
+.auth-layout-split .auth-footer{grid-area:footer;margin:0;text-align:left;font-size:.83rem;color:var(--split-muted)}
+.auth-layout-split .auth-panel :deep(header){text-align:left}
+.auth-layout-split .auth-panel :deep(h2){font-size:1.45rem;color:var(--split-ink)}
+.auth-layout-split .auth-panel :deep(.input-label){font-size:.9rem;color:var(--split-ink)}
+.auth-layout-split .auth-panel :deep(.input){min-height:3rem;border-color:var(--split-input);border-radius:.62rem;background:var(--split-paper);color:var(--split-ink)}
+.auth-layout-split .auth-panel :deep(.btn-primary){min-height:3rem;border-radius:.62rem;background:#066654;border-color:#066654;color:#fff;font-weight:700;box-shadow:none;transition-property:transform}
+.auth-layout-split .auth-panel :deep(.btn-primary:hover){background:#045847;border-color:#045847}
+.auth-layout-split .auth-panel :deep(a:not(.btn)){color:var(--split-accent)}
+@media(max-width:767px){
+  .auth-layout-split .auth-content{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr auto;grid-template-areas:"masthead" "brand" "panel" "footer";gap:1.5rem;align-items:start}
+  .auth-layout-split .auth-brand{padding:0}
+  .auth-layout-split .auth-panel{margin:0}
+}
 </style>
