@@ -76,6 +76,13 @@ describe('EnterpriseAuthShell brand background & normalization', () => {
     expect(wrapper.find('.auth-layout-split').exists()).toBe(expectSplit)
     expect(wrapper.get('.enterprise-auth-logo img').attributes('src')).toBe('/brand/acme.png')
     expect(wrapper.get('.auth-panel').text()).toContain('登录表单')
+    expect(wrapper.find('.auth-masthead').exists()).toBe(expectSplit)
+    if (expectSplit) {
+      expect(wrapper.get('.auth-masthead').text()).toContain('Acme')
+      expect(wrapper.get('.auth-brand h1').text()).toBe('Acme 工作台')
+      expect(wrapper.get('.auth-panel [data-testid="enterprise-safety-notice"]').text()).toContain('仅限授权企业成员访问')
+      expect(wrapper.find('.enterprise-auth-background').exists()).toBe(false)
+    }
     expect(wrapper.get('[data-testid="enterprise-safety-notice"]').text()).toContain('仅限授权企业成员访问')
     wrapper.unmount()
   })

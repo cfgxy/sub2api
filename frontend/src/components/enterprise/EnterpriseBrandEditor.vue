@@ -46,7 +46,7 @@
                 @change="onFileSelect('logo', $event)"
               >
               <strong>{{ uploadingSlot === 'logo' ? '上传中…' : (modelValue.logo_url ? '替换 Logo' : '上传 Logo') }}</strong>
-              <span>建议 160 × 160 像素，优先使用透明 PNG；桌面左右布局显示高度为 48 像素</span>
+              <span>建议 160 × 160 像素，优先使用透明 PNG；左右布局的 Logo 显示区约为 40 × 40 像素</span>
               <span>JPG / PNG / WebP，建议不超过 2 MB</span>
             </label>
           </div>
@@ -194,7 +194,7 @@
                     @change="onFileSelect('logo_dark', $event)"
                   >
                   <strong>{{ uploadingSlot === 'logo_dark' ? '上传中…' : '上传深色 Logo' }}</strong>
-                  <span>建议 160 × 160 像素，深色模式下优先使用；桌面左右布局显示高度为 48 像素</span>
+                  <span>建议 160 × 160 像素，深色模式下优先使用；左右布局的 Logo 显示区约为 40 × 40 像素</span>
                 </label>
               </div>
               <el-button
