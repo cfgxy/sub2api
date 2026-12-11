@@ -84,7 +84,39 @@ describe('EnterpriseCreateView 品牌预置选择与独立调整', () => {
         empty_illustration_url: '',
         background_url: '/logo.svg',
       },
+      {
+        id: 'preset-token1024',
+        code: 'token1024_default',
+        name: 'Token1024',
+        is_default: false,
+        brand_name: 'Token1024',
+        title: 'Token1024企业工作台',
+        body: '企业 AI 服务',
+        slogan: '连接智能 · 赋能未来',
+        show_copyright: true,
+        copyright_name: 'Token1024',
+        logo_url: '/brand/token1024-logo.png',
+      },
     ])
+  })
+
+  it('auto-selects the reseller brand only for its enterprise host, and restores the platform default on domain changes', async () => {
+    const wrapper = mount(EnterpriseCreateView, {
+      global: { plugins: [i18n, ElementPlus], stubs: { teleport: true, PlatformEnterpriseShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { selectedPresetId: string; form: { portal_host: string } }
+    const host = (value: string) => { vm.form.portal_host = value; return flushPromises() }
+    await host('acme.token1024.top')
+    expect(vm.selectedPresetId).toBe('preset-token1024')
+    expect(wrapper.get<HTMLInputElement>('input[data-testid="brand-field-title"]').element.value).toBe('Token1024企业工作台')
+    expect(wrapper.get('[data-testid="brand-preview-logo"] img').attributes('src')).toBe('/brand/token1024-logo.png')
+    expect(wrapper.get('[data-testid="brand-preview-footer"]').text()).toContain('Token1024')
+    for (const value of ['acme.ainoriahub.com', 'www.token1024.top', 'api.token1024.top', 'nested.acme.token1024.top']) {
+      await host(value)
+      expect(vm.selectedPresetId).toBe('preset-painuoyun')
+    }
+    wrapper.unmount()
   })
 
   it('defaults to default preset, allows switching preset & overriding copy without overwriting portal_host', async () => {
