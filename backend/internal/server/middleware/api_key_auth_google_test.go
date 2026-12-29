@@ -78,6 +78,186 @@ type fakeAPIKeyRepo struct {
 	updateLastUsed func(ctx context.Context, id int64, usedAt time.Time) error
 }
 
+type enterpriseAttributionSimpleModeRepo struct {
+	service.APIKeyRepository
+	resolveCalls atomic.Int32
+	syncCalls    atomic.Int32
+	resolveErr   error
+	limitState   *service.EnterpriseEmployeeWeeklyLimitState
+}
+
+func (r *enterpriseAttributionSimpleModeRepo) apiKey(key string) *service.APIKey {
+	return &service.APIKey{
+		ID:                             1,
+		Key:                            key,
+		Status:                         service.StatusAPIKeyActive,
+		EnterpriseAttributionCandidate: true,
+		User:                           &service.User{ID: 2, Status: service.StatusActive},
+	}
+}
+
+func (r *enterpriseAttributionSimpleModeRepo) GetByKey(context.Context, string) (*service.APIKey, error) {
+	return r.apiKey("test-credential"), nil
+}
+
+func (r *enterpriseAttributionSimpleModeRepo) GetByKeyForAuth(context.Context, string) (*service.APIKey, error) {
+	return r.apiKey("test-credential"), nil
+}
+
+func (r *enterpriseAttributionSimpleModeRepo) ResolveEnterpriseUsageAttributionIdentity(
+	context.Context,
+	int64,
+	string,
+	*int64,
+) (*service.EnterpriseUsageAttributionIdentity, error) {
+	r.resolveCalls.Add(1)
+	if r.resolveErr != nil {
+		return nil, r.resolveErr
+	}
+	anchor := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	employeeID := int64(3)
+	return &service.EnterpriseUsageAttributionIdentity{
+		EnterpriseID:             4,
+		EnterpriseSubscriptionID: 5,
+		UpstreamSubscriptionID:   6,
+		EmployeeID:               &employeeID,
+		AssignmentGeneration:     1,
+		Classification:           "employee",
+		WindowAnchorsResolved:    true,
+		WeeklyWindowAnchor:       &anchor,
+	}, nil
+}
+
+func (r *enterpriseAttributionSimpleModeRepo) SyncEnterpriseEmployeeWeeklyLimit(
+	context.Context,
+	int64,
+	*service.EnterpriseUsageAttributionIdentity,
+) (*service.EnterpriseEmployeeWeeklyLimitState, error) {
+	r.syncCalls.Add(1)
+	return r.limitState, nil
+}
+
+func (r *enterpriseAttributionSimpleModeRepo) UpdateLastUsed(context.Context, int64, time.Time) error {
+	return nil
+}
+
+func TestEnterpriseCandidateSimpleModeSelfResolvesAndRejectsMissingOrZeroAllocation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	middlewareCases := []struct {
+		name       string
+		header     string
+		middleware func(*service.APIKeyService, *config.Config) gin.HandlerFunc
+	}{
+		{
+			name:   "standard",
+			header: "x-api-key",
+			middleware: func(apiKeyService *service.APIKeyService, cfg *config.Config) gin.HandlerFunc {
+				return gin.HandlerFunc(NewAPIKeyAuthMiddleware(apiKeyService, nil, cfg))
+			},
+		},
+		{
+			name:   "google",
+			header: "x-goog-api-key",
+			middleware: func(apiKeyService *service.APIKeyService, cfg *config.Config) gin.HandlerFunc {
+				return APIKeyAuthWithSubscriptionGoogle(apiKeyService, nil, cfg)
+			},
+		},
+	}
+	allocationCases := []struct {
+		name         string
+		limitState   *service.EnterpriseEmployeeWeeklyLimitState
+		resolveErr   error
+		expectedCode int
+		expectedSync int32
+	}{
+		{name: "active allocation", limitState: &service.EnterpriseEmployeeWeeklyLimitState{RateLimit7d: 10, Usage7d: 1}, expectedCode: http.StatusOK, expectedSync: 1},
+		{name: "reproduction amount within configured overage", limitState: &service.EnterpriseEmployeeWeeklyLimitState{RateLimit7d: 2, Usage7d: 1.631826}, expectedCode: http.StatusOK, expectedSync: 1},
+		{name: "missing allocation", limitState: &service.EnterpriseEmployeeWeeklyLimitState{}, expectedCode: http.StatusTooManyRequests, expectedSync: 1},
+		{name: "zero allocation", limitState: &service.EnterpriseEmployeeWeeklyLimitState{RateLimit7d: 0}, expectedCode: http.StatusTooManyRequests, expectedSync: 1},
+		{name: "missing active subscription", resolveErr: service.ErrEnterpriseAttributionUnavailable, expectedCode: http.StatusServiceUnavailable},
+	}
+
+	for _, middlewareCase := range middlewareCases {
+		for _, allocationCase := range allocationCases {
+			t.Run(middlewareCase.name+"/"+allocationCase.name, func(t *testing.T) {
+				cfg := &config.Config{RunMode: config.RunModeSimple, Billing: config.BillingConfig{
+					EnterpriseEmployeeWeeklyAllocationOverageUSD: 0.10,
+				}}
+				repo := &enterpriseAttributionSimpleModeRepo{resolveErr: allocationCase.resolveErr, limitState: allocationCase.limitState}
+				apiKeyService := service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, cfg)
+				r := gin.New()
+				r.Use(middlewareCase.middleware(apiKeyService, cfg))
+				r.GET("/v1/test", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+				req := httptest.NewRequest(http.MethodGet, "/v1/test", nil)
+				req.Header.Set(middlewareCase.header, "test-credential")
+				rec := httptest.NewRecorder()
+				r.ServeHTTP(rec, req)
+
+				require.Equal(t, allocationCase.expectedCode, rec.Code)
+				if allocationCase.expectedCode == http.StatusTooManyRequests {
+					require.Contains(t, rec.Body.String(), "ENTERPRISE_EMPLOYEE_WEEKLY_ALLOCATION_EXCEEDED")
+				}
+				require.Equal(t, int32(1), repo.resolveCalls.Load())
+				require.Equal(t, allocationCase.expectedSync, repo.syncCalls.Load())
+			})
+		}
+	}
+}
+
+func TestEnterpriseEmployeeSimpleModeLimitAllowsReadOnlyEndpoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	middlewareCases := []struct {
+		name       string
+		header     string
+		middleware func(*service.APIKeyService, *config.Config) gin.HandlerFunc
+	}{
+		{
+			name:   "standard",
+			header: "x-api-key",
+			middleware: func(apiKeyService *service.APIKeyService, cfg *config.Config) gin.HandlerFunc {
+				return gin.HandlerFunc(NewAPIKeyAuthMiddleware(apiKeyService, nil, cfg))
+			},
+		},
+		{
+			name:   "google",
+			header: "x-goog-api-key",
+			middleware: func(apiKeyService *service.APIKeyService, cfg *config.Config) gin.HandlerFunc {
+				return APIKeyAuthWithSubscriptionGoogle(apiKeyService, nil, cfg)
+			},
+		},
+	}
+	paths := []string{
+		"/v1/usage",
+		"/v1/sub2api/billing",
+		"/v1/images/tasks/imgtask_123",
+	}
+
+	for _, middlewareCase := range middlewareCases {
+		for _, path := range paths {
+			t.Run(middlewareCase.name+path, func(t *testing.T) {
+				cfg := &config.Config{RunMode: config.RunModeSimple}
+				repo := &enterpriseAttributionSimpleModeRepo{
+					limitState: &service.EnterpriseEmployeeWeeklyLimitState{RateLimit7d: 1, Usage7d: 1},
+				}
+				apiKeyService := service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, cfg)
+				r := gin.New()
+				r.Use(middlewareCase.middleware(apiKeyService, cfg))
+				r.GET(path, func(c *gin.Context) { c.Status(http.StatusOK) })
+
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				req.Header.Set(middlewareCase.header, "test-credential")
+				rec := httptest.NewRecorder()
+				r.ServeHTTP(rec, req)
+
+				require.Equal(t, http.StatusOK, rec.Code)
+				require.Equal(t, int32(1), repo.resolveCalls.Load())
+				require.Equal(t, int32(1), repo.syncCalls.Load())
+			})
+		}
+	}
+}
+
 type fakeGoogleSubscriptionRepo struct {
 	getByID        func(ctx context.Context, id int64) (*service.UserSubscription, error)
 	getActive      func(ctx context.Context, userID, groupID int64) (*service.UserSubscription, error)

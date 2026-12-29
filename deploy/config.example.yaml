@@ -787,6 +787,9 @@ log:
 # Token refresh behavior
 # token 刷新行为控制
 token_refresh:
+  # Whether upstream OAuth refresh_token grants are allowed. This does not affect system user session refresh.
+  # 是否允许上游 OAuth refresh_token grant；不影响系统用户 session refresh。修改后需重启服务。
+  enabled: true
   # Candidate accounts loaded per cursor page (maximum 1000)
   # 每个游标分页加载的候选账号数量（最大 1000）
   candidate_page_size: 200
@@ -1113,6 +1116,13 @@ linuxdo_connect:
 # Generic OIDC OAuth Login (SSO)
 # 通用 OIDC OAuth 登录（用于 Sub2API 用户登录）
 # =============================================================================
+# NodeLoc 可复用本段，登录按钮名称设为 provider_name: "NodeLoc"。
+# 接入步骤、身份键与 callback 清单见 docs/NODELOC_LINUXDO_LOGIN.md。
+# Discovery 必须由后端获取；按实际 metadata 确认 issuer_url，不在浏览器拉取。
+# 候选 Discovery 路径（启用前须在部署环境验证返回 JSON）：
+# - https://www.nodeloc.com/.well-known/openid-configuration
+# - https://www.nodeloc.com/oauth-provider/.well-known/openid-configuration
+# 无真实 Client ID / Secret 时保持 disabled，禁止为通过联调关闭 ID Token 校验。
 oidc_connect:
   enabled: false
   provider_name: "OIDC"
@@ -1279,6 +1289,10 @@ billing:
   # Set to 0 to only require balance > 0.
   # 余额计费请求转发前要求的保守最小余额；设为 0 则仅要求余额 > 0。
   minimum_balance_reserve: 0.000001
+  # Active enterprise employee keys may reserve this bounded USD amount beyond
+  # their own weekly allocation. This does not relax ordinary API-key limits or
+  # upstream-account billing controls.
+  enterprise_employee_weekly_allocation_overage_usd: 0.10
   # Cache TTL (seconds) for per-user × per-platform quota records
   # 用户 × 平台 quota 缓存 TTL（秒），默认 86400=1天，覆盖典型 daily 窗口
   user_platform_quota_cache_ttl_seconds: 86400

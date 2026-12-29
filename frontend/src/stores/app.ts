@@ -38,11 +38,14 @@ export const useAppStore = defineStore('app', () => {
   // Version cache state
   const versionLoaded = ref<boolean>(false)
   const versionLoading = ref<boolean>(false)
+  const versionError = ref<boolean>(false)
   const currentVersion = ref<string>('')
   const latestVersion = ref<string>('')
   const hasUpdate = ref<boolean>(false)
   const buildType = ref<string>('source')
   const releaseInfo = ref<ReleaseInfo | null>(null)
+  let automaticVersionGeneration = 0
+  let versionResultIsManual = false
 
   // Auto-incrementing ID for toasts
   let toastIdCounter = 0
@@ -241,6 +244,15 @@ export const useAppStore = defineStore('app', () => {
    * @param force - Force refresh from API
    */
   async function fetchVersion(force = false): Promise<VersionInfo | null> {
+    // 未注水时先等待配置，避免首次挂载在关闭态发起自动检查。
+    if (!force && !cachedPublicSettings.value) {
+      await fetchPublicSettings()
+    }
+    // 门控先于缓存；手动检查及其已展示的结果不受自动开关限制。
+    if (!force && cachedPublicSettings.value?.auto_update_check_enabled === false) {
+      return null
+    }
+
     // Return cached data if available and not forcing refresh
     if (versionLoaded.value && !force) {
       return {
@@ -258,10 +270,27 @@ export const useAppStore = defineStore('app', () => {
       return null
     }
 
+    const generation = automaticVersionGeneration
     versionLoading.value = true
+    versionError.value = false
     try {
       const data = await checkUpdatesAPI(force)
+      // 开关转换使旧自动请求失效，包括开→关→开；手动结果仍可回写。
+      if (!force && (generation !== automaticVersionGeneration ||
+          cachedPublicSettings.value?.auto_update_check_enabled === false)) {
+        return null
+      }
+      versionResultIsManual = force
       currentVersion.value = data.current_version
+      // HTTP 成功不代表上游检查成功；降级缓存不作为更新结论，也不阻止重试。
+      if (data.warning) {
+        versionError.value = true
+        versionLoaded.value = false
+        hasUpdate.value = false
+        latestVersion.value = ''
+        releaseInfo.value = null
+        return null
+      }
       latestVersion.value = data.latest_version
       hasUpdate.value = data.has_update
       buildType.value = data.build_type || 'source'
@@ -269,6 +298,9 @@ export const useAppStore = defineStore('app', () => {
       versionLoaded.value = true
       return data
     } catch (error) {
+      if (force || generation === automaticVersionGeneration) {
+        versionError.value = true
+      }
       console.error('Failed to fetch version:', error)
       return null
     } finally {
@@ -280,8 +312,13 @@ export const useAppStore = defineStore('app', () => {
    * Clear version cache (e.g., after update)
    */
   function clearVersionCache(): void {
+    automaticVersionGeneration++
+    versionResultIsManual = false
     versionLoaded.value = false
+    versionError.value = false
     hasUpdate.value = false
+    latestVersion.value = ''
+    releaseInfo.value = null
   }
 
   // ==================== Public Settings Management ====================
@@ -289,7 +326,15 @@ export const useAppStore = defineStore('app', () => {
   /**
    * Apply settings to store state (internal helper to avoid code duplication)
    */
-  function applySettings(config: PublicSettings): void {
+	function applySettings(config: PublicSettings): void {
+    const wasEnabled = cachedPublicSettings.value?.auto_update_check_enabled !== false
+    const enabled = config.auto_update_check_enabled !== false
+    if (wasEnabled !== enabled) {
+      automaticVersionGeneration++
+    }
+    if (!enabled && !versionResultIsManual) {
+      clearVersionCache()
+    }
     if (typeof window !== 'undefined') {
       window.__APP_CONFIG__ = { ...config }
     }
@@ -315,7 +360,7 @@ export const useAppStore = defineStore('app', () => {
     }
 
     // Check for injected config from server (eliminates flash)
-    if (!publicSettingsLoaded.value && !force && window.__APP_CONFIG__) {
+		if (!publicSettingsLoaded.value && !force && window.__APP_CONFIG__ && window.__APP_CONFIG__.deferred_public_settings_fetch !== true) {
       applySettings(window.__APP_CONFIG__)
       return Promise.resolve(window.__APP_CONFIG__)
     }
@@ -376,6 +421,7 @@ export const useAppStore = defineStore('app', () => {
         model_plaza_enabled: false,
         model_plaza_require_auth: false,
         plugin_management_enabled: false,
+        auto_update_check_enabled: true,
         risk_control_enabled: false,
         service_quota_enabled: false,
         affiliate_enabled: false,
@@ -430,6 +476,10 @@ export const useAppStore = defineStore('app', () => {
   function initFromInjectedConfig(): boolean {
     if (window.__APP_CONFIG__) {
       applySettings(window.__APP_CONFIG__)
+			// 启动载荷保留全部 feature flag，大型首页内容和 data-URI 品牌在首个路由可交互后再拉取。
+			if (window.__APP_CONFIG__.deferred_public_settings_fetch === true) {
+				publicSettingsLoaded.value = false
+			}
       return true
     }
     return false
@@ -458,6 +508,7 @@ export const useAppStore = defineStore('app', () => {
     // Version state
     versionLoaded,
     versionLoading,
+    versionError,
     currentVersion,
     latestVersion,
     hasUpdate,

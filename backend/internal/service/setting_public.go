@@ -363,6 +363,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyModelPlazaEnabled,
 		SettingKeyModelPlazaRequireAuth,
 		SettingKeyPluginManagementEnabled,
+		SettingKeyAutoUpdateCheckEnabled,
 		SettingKeyAffiliateEnabled,
 		SettingKeyRiskControlEnabled,
 		SettingKeyAllowUserViewErrorRequests,
@@ -496,6 +497,8 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		ModelPlazaEnabled:       settings[SettingKeyModelPlazaEnabled] == "true",
 		ModelPlazaRequireAuth:   settings[SettingKeyModelPlazaRequireAuth] == "true",
 		PluginManagementEnabled: settings[SettingKeyPluginManagementEnabled] == "true",
+
+		AutoUpdateCheckEnabled: !isFalseSettingValue(settings[SettingKeyAutoUpdateCheckEnabled]),
 
 		AffiliateEnabled: settings[SettingKeyAffiliateEnabled] == "true",
 
@@ -671,6 +674,18 @@ func (s *SettingService) IsUserErrorViewAllowed(ctx context.Context) bool {
 	return vals[SettingKeyAllowUserViewErrorRequests] == "true"
 }
 
+// IsAutoUpdateCheckEnabled reads the automatic version-check switch directly
+// from the settings store. Fail-open: on error returns true (opt-out default),
+// matching the pre-toggle behavior for legacy deployments without the key.
+func (s *SettingService) IsAutoUpdateCheckEnabled(ctx context.Context) bool {
+	vals, err := s.settingRepo.GetMultiple(ctx, []string{SettingKeyAutoUpdateCheckEnabled})
+	if err != nil {
+		slog.Warn("failed to get auto_update_check_enabled setting, defaulting to true", "error", err)
+		return true
+	}
+	return !isFalseSettingValue(vals[SettingKeyAutoUpdateCheckEnabled])
+}
+
 // PublicSettingsInjectionPayload is the JSON shape embedded into HTML as
 // `window.__APP_CONFIG__` so the frontend can hydrate feature flags & site
 // config before the first XHR finishes.
@@ -709,35 +724,37 @@ type PublicSettingsInjectionPayload struct {
 	AliyunCaptchaPrefix                 string                   `json:"aliyun_captcha_prefix"`
 	AliyunCaptchaRegion                 string                   `json:"aliyun_captcha_region"`
 	SiteName                            string                   `json:"site_name"`
-	SiteLogo                            string                   `json:"site_logo"`
+	SiteLogo                            string                   `json:"site_logo,omitempty"`
 	SiteSubtitle                        string                   `json:"site_subtitle"`
 	APIBaseURL                          string                   `json:"api_base_url"`
 	ContactInfo                         string                   `json:"contact_info"`
 	DocURL                              string                   `json:"doc_url"`
-	HomeContent                         string                   `json:"home_content"`
-	CompactHomeEnabled                  bool                     `json:"compact_home_enabled"`
-	HideCcsImportButton                 bool                     `json:"hide_ccs_import_button"`
-	PurchaseSubscriptionEnabled         bool                     `json:"purchase_subscription_enabled"`
-	PurchaseSubscriptionURL             string                   `json:"purchase_subscription_url"`
-	TableDefaultPageSize                int                      `json:"table_default_page_size"`
-	TablePageSizeOptions                []int                    `json:"table_page_size_options"`
-	CustomMenuItems                     json.RawMessage          `json:"custom_menu_items"`
-	CustomEndpoints                     json.RawMessage          `json:"custom_endpoints"`
-	LinuxDoOAuthEnabled                 bool                     `json:"linuxdo_oauth_enabled"`
-	DingTalkOAuthEnabled                bool                     `json:"dingtalk_oauth_enabled"`
-	WeChatOAuthEnabled                  bool                     `json:"wechat_oauth_enabled"`
-	WeChatOAuthOpenEnabled              bool                     `json:"wechat_oauth_open_enabled"`
-	WeChatOAuthMPEnabled                bool                     `json:"wechat_oauth_mp_enabled"`
-	WeChatOAuthMobileEnabled            bool                     `json:"wechat_oauth_mobile_enabled"`
-	OIDCOAuthEnabled                    bool                     `json:"oidc_oauth_enabled"`
-	OIDCOAuthProviderName               string                   `json:"oidc_oauth_provider_name"`
-	GitHubOAuthEnabled                  bool                     `json:"github_oauth_enabled"`
-	GoogleOAuthEnabled                  bool                     `json:"google_oauth_enabled"`
-	BackendModeEnabled                  bool                     `json:"backend_mode_enabled"`
-	MCPEnabled                          bool                     `json:"mcp_enabled"`
-	PaymentEnabled                      bool                     `json:"payment_enabled"`
-	PaymentBalanceDisabled              bool                     `json:"payment_balance_disabled"`
-	Version                             string                   `json:"version"`
+	// HomeContent 可能包含大型自定义 HTML，应用挂载后再拉取，避免增加所有匿名 HTML 响应体积。
+	HomeContent                 string          `json:"home_content,omitempty"`
+	DeferredPublicSettingsFetch bool            `json:"deferred_public_settings_fetch,omitempty"`
+	CompactHomeEnabled          bool            `json:"compact_home_enabled"`
+	HideCcsImportButton         bool            `json:"hide_ccs_import_button"`
+	PurchaseSubscriptionEnabled bool            `json:"purchase_subscription_enabled"`
+	PurchaseSubscriptionURL     string          `json:"purchase_subscription_url"`
+	TableDefaultPageSize        int             `json:"table_default_page_size"`
+	TablePageSizeOptions        []int           `json:"table_page_size_options"`
+	CustomMenuItems             json.RawMessage `json:"custom_menu_items"`
+	CustomEndpoints             json.RawMessage `json:"custom_endpoints"`
+	LinuxDoOAuthEnabled         bool            `json:"linuxdo_oauth_enabled"`
+	DingTalkOAuthEnabled        bool            `json:"dingtalk_oauth_enabled"`
+	WeChatOAuthEnabled          bool            `json:"wechat_oauth_enabled"`
+	WeChatOAuthOpenEnabled      bool            `json:"wechat_oauth_open_enabled"`
+	WeChatOAuthMPEnabled        bool            `json:"wechat_oauth_mp_enabled"`
+	WeChatOAuthMobileEnabled    bool            `json:"wechat_oauth_mobile_enabled"`
+	OIDCOAuthEnabled            bool            `json:"oidc_oauth_enabled"`
+	OIDCOAuthProviderName       string          `json:"oidc_oauth_provider_name"`
+	GitHubOAuthEnabled          bool            `json:"github_oauth_enabled"`
+	GoogleOAuthEnabled          bool            `json:"google_oauth_enabled"`
+	BackendModeEnabled          bool            `json:"backend_mode_enabled"`
+	MCPEnabled                  bool            `json:"mcp_enabled"`
+	PaymentEnabled              bool            `json:"payment_enabled"`
+	PaymentBalanceDisabled      bool            `json:"payment_balance_disabled"`
+	Version                     string          `json:"version"`
 	// 服务器全局时区（IANA 名称与当前 UTC 偏移），高峰时段等服务端本地时间窗口的展示标注用
 	ServerTimezone              string  `json:"server_timezone"`
 	ServerUTCOffset             string  `json:"server_utc_offset"`
@@ -766,6 +783,7 @@ type PublicSettingsInjectionPayload struct {
 	ModelPlazaEnabled             bool `json:"model_plaza_enabled"`
 	ModelPlazaRequireAuth         bool `json:"model_plaza_require_auth"`
 	PluginManagementEnabled       bool `json:"plugin_management_enabled"`
+	AutoUpdateCheckEnabled        bool `json:"auto_update_check_enabled"`
 	AffiliateEnabled              bool `json:"affiliate_enabled"`
 	RiskControlEnabled            bool `json:"risk_control_enabled"`
 	AllowUserViewErrorRequests    bool `json:"allow_user_view_error_requests"`
@@ -804,12 +822,12 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		AliyunCaptchaPrefix:                 settings.AliyunCaptchaPrefix,
 		AliyunCaptchaRegion:                 settings.AliyunCaptchaRegion,
 		SiteName:                            settings.SiteName,
-		SiteLogo:                            settings.SiteLogo,
+		SiteLogo:                            startupSiteLogo(settings.SiteLogo),
 		SiteSubtitle:                        settings.SiteSubtitle,
 		APIBaseURL:                          settings.APIBaseURL,
 		ContactInfo:                         settings.ContactInfo,
 		DocURL:                              settings.DocURL,
-		HomeContent:                         settings.HomeContent,
+		DeferredPublicSettingsFetch:         hasDeferredPublicSettings(settings),
 		CompactHomeEnabled:                  settings.CompactHomeEnabled,
 		HideCcsImportButton:                 settings.HideCcsImportButton,
 		PurchaseSubscriptionEnabled:         settings.PurchaseSubscriptionEnabled,
@@ -851,10 +869,28 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		ModelPlazaEnabled:                    settings.ModelPlazaEnabled,
 		ModelPlazaRequireAuth:                settings.ModelPlazaRequireAuth,
 		PluginManagementEnabled:              settings.PluginManagementEnabled,
+		AutoUpdateCheckEnabled:               settings.AutoUpdateCheckEnabled,
 		AffiliateEnabled:                     settings.AffiliateEnabled,
 		RiskControlEnabled:                   settings.RiskControlEnabled,
 		AllowUserViewErrorRequests:           settings.AllowUserViewErrorRequests,
 	}, nil
+}
+
+// startupSiteLogo 保留普通 URL 品牌在前端挂载前可用。data URL 延后加载，避免同一图片同时出现在
+// HTML 配置和 favicon 中而放大匿名入口负载。
+func startupSiteLogo(siteLogo string) string {
+	if isDataImageURL(siteLogo) {
+		return ""
+	}
+	return siteLogo
+}
+
+func hasDeferredPublicSettings(settings *PublicSettings) bool {
+	return settings.HomeContent != "" || isDataImageURL(settings.SiteLogo)
+}
+
+func isDataImageURL(value string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), "data:image/")
 }
 
 // filterUserVisibleMenuItems filters out admin-only menu items from a raw JSON

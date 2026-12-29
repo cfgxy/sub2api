@@ -167,31 +167,6 @@ Please read the following carefully before using this project:
 <td><a href="https://massivetokens.com/signup?ref=SUB2API">Massive Tokens</a> supplies Claude API access at wholesale per-token prices to businesses and high-volume developers. It serves the standard Anthropic Messages API, so it works with Claude Code, Sub2API, LiteLLM and One API without code changes. Sign up with code SUB2API for 5% off every call, then join our Telegram group @massivetokens (<a href="https://t.me/massivetokens">https://t.me/massivetokens</a>) and ask an admin for $10 in credits.</td>
 </tr>
 
-<tr>
-<td width="180"><a href="https://www.dataeyes.vip/?promoter_code=9dkfv2r3"><img src="assets/partners/logos/DataEyesAI.png" alt="DataEyesAI" width="150"></a></td>
-<td><a href="https://www.dataeyes.vip/?promoter_code=9dkfv2r3">DataEyesAI</a> is an all-in-one AI API platform for developers and businesses, offering unified access to leading models including OpenAI, Claude, and Gemini for AI coding and text, image, audio, and video generation. It supports popular AI coding tools such as Claude Code and Codex, with pay-as-you-go pricing, real-time usage and cost monitoring, and 24/7 technical support to simplify model integration and keep development costs under control. New users can sign up through <a href="https://www.dataeyes.vip/?promoter_code=9dkfv2r3">this link</a> to claim usage credits. From coding to multimodal creation, start your AI journey in one place!</td>
-</tr>
-
-<tr>
-<td width="180"><a href="https://flewip.com/?utm_source=sub2api&utm_medium=referral&utm_campaign=sub2api"><img src="assets/partners/logos/flewip.jpg" alt="FlewIP" width="150"></a></td>
-<td><a href="https://flewip.com/?utm_source=sub2api&utm_medium=referral&utm_campaign=sub2api">FlewIP</a> provides reliable global proxy solutions for developers, businesses, and data-driven projects. With residential and static ISP proxies covering 190+ countries, flexible rotating and sticky sessions, and HTTP(S)/SOCKS5 support, FlewIP helps power web scraping, AI workflows, automation, SEO monitoring, and e-commerce research. Residential proxies start at just $0.18/GB, while US static ISP proxies are available from $2/IP/month. Non-expiring residential traffic and flexible unlimited bandwidth plans make it easier to scale your operations. <a href="https://flewip.com/?utm_source=sub2api&utm_medium=referral&utm_campaign=sub2api">Start your free trial today</a> and explore FlewIP's global proxy network.</td>
-</tr>
-
-<tr>
-<td width="180"><a href="https://modelflare.dev/sign-up?utm_source=github&utm_campaign=sub2api"><img src="assets/partners/logos/modelflare.png" alt="Modelflare" width="150"></a></td>
-<td>Modelflare: Full strength, stable, nothing watered down. Global SOTA models at a lower cost. Operated by US-based Havenbyte LLC, Modelflare supports GPT, Claude, Gemini, Grok, and other leading models through common compatible protocols, plus 40+ image and video models. Cache compensation is a highlight: selected OpenAI groups (price-first, stable, and premium) guarantee daily cache hit rates of 65%, 75%, or 85%, and if eligible requests fall short, Modelflare refunds the difference, visible on the usage dashboard after settlement. Special offers: a single top-up of US$20 unlocks the GPT discount group at a 0.015x price multiplier, and a single top-up of US$50 unlocks the Claude discount group at a 0.03x multiplier. Register via <a href="https://modelflare.dev/sign-up?utm_source=github&utm_campaign=sub2api">this exclusive link</a> to get started.</td>
-</tr>
-
-<tr>
-<td width="180"><a href="https://modelgo.ai/?utm_source=sub2api&utm_medium=sponsorship&utm_content=readme&campaign_id=sub2api&ad_group_id=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/partners/logos/modelgo-dark.svg"><img src="assets/partners/logos/modelgo.svg" alt="ModelGo" width="150"></picture></a></td>
-<td><a href="https://modelgo.ai/?utm_source=sub2api&utm_medium=sponsorship&utm_content=readme&campaign_id=sub2api&ad_group_id=readme">ModelGo</a> is an all-in-one AI model aggregation platform. With a single API key, you can access popular models like Claude, GPT, Gemini, and DeepSeek, along with the latest multimodal models for image, audio, and video generation. Fully compatible with both OpenAI and Anthropic APIs, ModelGo integrates seamlessly with tools like Claude Code, Codex, and Cursor. It offers 99.99% uptime and 24/7 technical support. Track costs for every API call, monitor usage through visual dashboards, and manage budgets and spending limits. 🎁 Sign up to get 50% off the latest DeepSeek V4.1 Flash 1214 model, plus up to $25 in bonus credits on your first top-up!</td>
-</tr>
-
-<tr>
-<td width="180"><a href="https://apione.ai/?source=sub2api"><img src="assets/partners/logos/apione.png" alt="APIONE" width="150"></a></td>
-<td>Thanks to <a href="https://apione.ai/?source=sub2api">APIONE</a> for sponsoring this project! Still frustrated by model dilution, prompt injection, and unstable upstreams? APIONE is committed to zero dilution and zero injection, supporting mainstream models such as Claude, GPT, and Gemini, and compatible with AI coding tools like Claude Code and Codex. API relay platforms are welcome to integrate APIONE as their upstream, with exclusive reseller pricing and even better discounts for high volume!</td>
-</tr>
-
 </table>
 
 </details>

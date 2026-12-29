@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -141,6 +142,10 @@ type apiKeyAuthCacheInvalidator interface {
 	InvalidateAuthCacheByKey(ctx context.Context, key string)
 }
 
+type apiKeyAuthCacheUserInvalidator interface {
+	InvalidateAuthCacheByUserID(ctx context.Context, userID int64)
+}
+
 type usageLogBestEffortWriter interface {
 	CreateBestEffort(ctx context.Context, log *UsageLog) error
 }
@@ -171,7 +176,8 @@ type postUsageBillingParams struct {
 var ErrSimpleModeKeyRateLimitBillingUnavailable = errors.New("simple mode api key rate-limit billing unavailable")
 
 func simpleModeKeyRateLimitBillingEnabled(cfg *config.Config, apiKey *APIKey) bool {
-	return cfg != nil && cfg.RunMode == config.RunModeSimple && cfg.SimpleModeKeyRateLimitEnabled && apiKey != nil && apiKey.HasRateLimits()
+	return cfg != nil && cfg.RunMode == config.RunModeSimple && apiKey != nil && apiKey.HasRateLimits() &&
+		(cfg.SimpleModeKeyRateLimitEnabled || apiKey.EnterpriseEmployeeWeeklyLimit)
 }
 
 // PlatformFromAPIKey 从 APIKey 关联的 Group 推导 platform 名称。
@@ -441,6 +447,14 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	if cmd != nil {
 		p.DeductionKey = balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID)
 	}
+	employeeReservation := EnterpriseEmployeeUsageReservationFromContext(ctx)
+	if cmd != nil && employeeReservation != nil {
+		cmd.RequestID = employeeReservation.RequestID()
+		cmd.RequestFingerprint = ""
+		cmd.EnterpriseEmployeeReservation = true
+		cmd.EnterpriseEmployeeActualUSD = p.Cost.ActualCost
+		cmd.Normalize()
+	}
 	if cmd == nil || cmd.RequestID == "" || repo == nil {
 		if p.SimpleModeKeyRateLimitOnly {
 			return false, ErrSimpleModeKeyRateLimitBillingUnavailable
@@ -457,24 +471,69 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	if err != nil {
 		return false, err
 	}
+	if result == nil {
+		result = &UsageBillingApplyResult{}
+	}
+	billingCtx, cancelBilling := detachedBillingContext(ctx)
+	defer cancelBilling()
+	if employeeReservation != nil {
+		settled, settleErr := settleEnterpriseEmployeeUsage(billingCtx, employeeReservation, p.Cost.ActualCost)
+		if settleErr != nil {
+			return result.Applied, fmt.Errorf("%w: %v", ErrEnterpriseEmployeeSettlementAfterBillingCommit, settleErr)
+		}
+		if settled != nil && settled.BilledAPIKeyID > 0 {
+			result.BilledAPIKeyID = settled.BilledAPIKeyID
+			if deps.billingCacheService != nil {
+				_ = deps.billingCacheService.InvalidateAPIKeyRateLimit(billingCtx, settled.BilledAPIKeyID)
+			}
+		}
+	}
 
-	if result == nil || !result.Applied {
+	if !result.Applied {
 		deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
 		return false, nil
 	}
 
-	// Apply 可能在按用户合并的结算通道中排队，结算后的缓存同步使用独立的超时。
-	billingCtx, cancel := detachedBillingContext(ctx)
-	defer cancel()
-
-	if result.APIKeyQuotaExhausted {
-		if invalidator, ok := p.APIKeyService.(apiKeyAuthCacheInvalidator); ok && p.APIKey != nil && p.APIKey.Key != "" {
-			invalidator.InvalidateAuthCacheByKey(billingCtx, p.APIKey.Key)
-		}
-	}
+	invalidateUsageBillingAuthCache(billingCtx, p, result)
 
 	finalizePostUsageBilling(billingCtx, p, deps, result)
 	return true, nil
+}
+
+const (
+	employeeSettlementMaxAttempts = 3
+	employeeSettlementRetryDelay  = 50 * time.Millisecond
+)
+
+// settleEnterpriseEmployeeUsage retries only the employee-side transaction.
+// The core enterprise billing transaction has already committed and must never
+// be repeated or rolled back because this independent settlement is transiently
+// unavailable. A failed final attempt leaves a durable committed settlement;
+// the next employee admission or request-id replay reconciles it without
+// replaying core billing.
+func settleEnterpriseEmployeeUsage(ctx context.Context, reservation *EnterpriseEmployeeUsageReservation, actualUSD float64) (*EnterpriseEmployeeUsageReservationResult, error) {
+	if reservation == nil {
+		return nil, ErrEnterpriseEmployeeReservationNotFound
+	}
+	var lastErr error
+	for attempt := 1; attempt <= employeeSettlementMaxAttempts; attempt++ {
+		result, err := reservation.Settle(ctx, actualUSD)
+		if err == nil {
+			return result, nil
+		}
+		lastErr = err
+		if attempt == employeeSettlementMaxAttempts || ctx.Err() != nil {
+			break
+		}
+		timer := time.NewTimer(employeeSettlementRetryDelay * time.Duration(attempt))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, lastErr
+		case <-timer.C:
+		}
+	}
+	return nil, lastErr
 }
 
 func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, deps *billingDeps, result *UsageBillingApplyResult) {
@@ -505,7 +564,13 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 	}
 
 	if p.Cost.ActualCost > 0 && p.APIKey != nil && p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
-		deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.Cost.ActualCost)
+		billedKeyID := billedAPIKeyID(p, result)
+		if p.APIKey.EnterpriseEmployeeWeeklyLimit || billedKeyID != p.APIKey.ID {
+			// 数据库已向 successor 记账；直接失效缓存，避免缓存 miss 回填提交后数值后又异步重复累加。
+			_ = deps.billingCacheService.InvalidateAPIKeyRateLimit(ctx, billedKeyID)
+		} else {
+			deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(billedKeyID, p.Cost.ActualCost)
+		}
 	}
 
 	deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
@@ -547,6 +612,31 @@ func persistPostUsagePlatformQuota(ctx context.Context, repo UserPlatformQuotaRe
 	if err := repo.IncrementUsageWithReset(dbCtx, userID, platform, cost, time.Now().UTC()); err != nil {
 		userPlatformQuotaDBIncrErrorTotal.Add(1)
 		logger.LegacyPrintf("service.gateway", "ALERT: incr user platform quota DB failed user=%d platform=%s cost=%f: %v", userID, platform, cost, err)
+	}
+}
+
+func billedAPIKeyID(p *postUsageBillingParams, result *UsageBillingApplyResult) int64 {
+	if result != nil && result.BilledAPIKeyID > 0 {
+		return result.BilledAPIKeyID
+	}
+	if p == nil || p.APIKey == nil {
+		return 0
+	}
+	return p.APIKey.ID
+}
+
+func invalidateUsageBillingAuthCache(ctx context.Context, p *postUsageBillingParams, result *UsageBillingApplyResult) {
+	if result == nil || !result.APIKeyQuotaExhausted || p == nil || p.APIKey == nil || p.APIKeyService == nil {
+		return
+	}
+	if result.BilledAPIKeyID > 0 && result.BilledAPIKeyID != p.APIKey.ID {
+		if invalidator, ok := p.APIKeyService.(apiKeyAuthCacheUserInvalidator); ok {
+			invalidator.InvalidateAuthCacheByUserID(ctx, p.APIKey.UserID)
+			return
+		}
+	}
+	if invalidator, ok := p.APIKeyService.(apiKeyAuthCacheInvalidator); ok && p.APIKey.Key != "" {
+		invalidator.InvalidateAuthCacheByKey(ctx, p.APIKey.Key)
 	}
 }
 
@@ -965,7 +1055,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	// 创建使用日志
 	accountRateMultiplier := account.BillingRateMultiplier()
 	usageLog := s.buildRecordUsageLog(ctx, input, result, apiKey, user, account, subscription,
-		requestedModel, multiplier, imageMultiplier, accountRateMultiplier, billingType, cacheTTLOverridden, cost)
+		requestedModel, multiplier, imageMultiplier, accountRateMultiplier, billingType, cacheTTLOverridden, cost, pricingAt)
 
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）。纯存储费不是一次模型请求，
 	// 账号统计成本回落 total_cost（官方存储价）。
@@ -1005,7 +1095,9 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	}, s.billingDeps(), s.usageBillingRepo)
 
 	if billingErr != nil {
-		usageLog.ActualCost = 0
+		if !errors.Is(billingErr, ErrEnterpriseEmployeeSettlementAfterBillingCommit) {
+			usageLog.ActualCost = 0
+		}
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.gateway")
 		return billingErr
 	}
@@ -1561,6 +1653,7 @@ func (s *GatewayService) buildRecordUsageLog(
 	billingType int8,
 	cacheTTLOverridden bool,
 	cost *CostBreakdown,
+	pricingAt time.Time,
 ) *UsageLog {
 	durationMs := int(result.Duration.Milliseconds())
 	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
@@ -1629,12 +1722,11 @@ func (s *GatewayService) buildRecordUsageLog(
 		GroupID:                  apiKey.GroupID,
 		SubscriptionID:           optionalSubscriptionID(subscription),
 		CreatedAt:                time.Now(),
+		AttributionRequestAt:     pricingAt,
 	}
-	if result.ImageCount > 0 {
-		usageLog.RateMultiplier = imageUsageRateMultiplier(apiKey, cost, multiplier, imageMultiplier)
-	}
-	if input.CyberBlocked {
-		usageLog.RequestType = RequestTypeCyberBlocked
+	ApplyEnterpriseUsageAttribution(usageLog, apiKey, subscription, pricingAt)
+	if result.ImageCount > 0 && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
+		usageLog.RateMultiplier = imageMultiplier
 	}
 	if cost != nil {
 		usageLog.InputCost = cost.InputCost
@@ -1648,6 +1740,14 @@ func (s *GatewayService) buildRecordUsageLog(
 	}
 
 	return usageLog
+}
+
+func copyUsageAttributionAnchor(anchor *time.Time) *time.Time {
+	if anchor == nil {
+		return nil
+	}
+	value := anchor.UTC()
+	return &value
 }
 
 // resolveBillingMode 根据计费结果和请求类型确定计费模式。

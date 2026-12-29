@@ -48,10 +48,13 @@ var (
 	ErrInvitationCodeInvalid   = infraerrors.BadRequest("INVITATION_CODE_INVALID", "invalid or used invitation code")
 	ErrOAuthInvitationRequired = infraerrors.Forbidden("OAUTH_INVITATION_REQUIRED", "invitation code required to complete oauth registration")
 	ErrCaptchaProviderConflict = infraerrors.ServiceUnavailable("CAPTCHA_PROVIDER_CONFLICT", "multiple captcha providers are enabled")
+	ErrPasswordTooShort        = infraerrors.BadRequest("PASSWORD_TOO_SHORT", "密码至少需要 8 位")
 )
 
-// maxTokenLength 限制 token 大小，避免超长 header 触发解析时的异常内存分配。
-const maxTokenLength = 8192
+const platformPasswordMinLength = 8
+
+// MaxTokenLength 限制 token 大小，避免超长 header 触发解析时的异常内存分配。
+const MaxTokenLength = 8192
 
 // refreshTokenPrefix is the prefix for refresh tokens to distinguish them from access tokens.
 const refreshTokenPrefix = "rt_"
@@ -174,6 +177,9 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 	// 检查是否开放注册（默认关闭：settingService 未配置时不允许注册）
 	if s.settingService == nil || !s.settingService.IsRegistrationEnabled(ctx) {
 		return "", nil, ErrRegDisabled
+	}
+	if len(password) < platformPasswordMinLength {
+		return "", nil, ErrPasswordTooShort
 	}
 
 	// 防止用户注册 LinuxDo OAuth 合成邮箱，避免第三方登录与本地账号发生碰撞。
@@ -1375,7 +1381,7 @@ func buildEmailSuffixNotAllowedError(whitelist []string) error {
 // ValidateToken 验证JWT token并返回用户声明
 func (s *AuthService) ValidateToken(tokenString string) (*JWTClaims, error) {
 	// 先做长度校验，尽早拒绝异常超长 token，降低 DoS 风险。
-	if len(tokenString) > maxTokenLength {
+	if len(tokenString) > MaxTokenLength {
 		return nil, ErrTokenTooLarge
 	}
 
@@ -1648,6 +1654,9 @@ func (s *AuthService) ResetPassword(ctx context.Context, email, token, newPasswo
 
 	if s.emailService == nil {
 		return ErrServiceUnavailable
+	}
+	if len(newPassword) < platformPasswordMinLength {
+		return ErrPasswordTooShort
 	}
 
 	// Verify and consume the reset token (one-time use)
@@ -1963,11 +1972,17 @@ func resolvedTokenVersion(user *User) int64 {
 	if user.TokenVersionResolved {
 		return user.TokenVersion
 	}
+	return ResolveTokenVersion(user.Email, user.PasswordHash, user.TokenVersion)
+}
 
-	material := strings.ToLower(strings.TrimSpace(user.Email)) + "\n" + user.PasswordHash
+// ResolveTokenVersion derives the stateless token version used when users has
+// no token_version column. Password or normalized email changes invalidate all
+// access and refresh tokens issued from the previous fingerprint.
+func ResolveTokenVersion(email, passwordHash string, tokenVersion int64) int64 {
+	material := strings.ToLower(strings.TrimSpace(email)) + "\n" + passwordHash
 	sum := sha256.Sum256([]byte(material))
 	fingerprint := int64(binary.BigEndian.Uint64(sum[:8]) & 0x7fffffffffffffff)
-	return user.TokenVersion ^ fingerprint
+	return tokenVersion ^ fingerprint
 }
 
 // snapshotPlatformQuotaDefaults 把 plan.PlatformQuotas 中至少配置了一档限额的平台以

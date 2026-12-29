@@ -209,6 +209,8 @@ export interface LoginAgreementDocument {
 }
 
 export interface PublicSettings {
+	/** 大型品牌或首页内容延后时，在启动后拉取完整公开设置。 */
+	deferred_public_settings_fetch?: boolean
   registration_enabled: boolean
   email_verify_enabled: boolean
   force_email_on_third_party_signup: boolean
@@ -284,6 +286,8 @@ export interface PublicSettings {
   model_plaza_enabled: boolean
   model_plaza_require_auth: boolean
   plugin_management_enabled: boolean
+  /** Auto version-check switch (opt-out); false = no automatic release probes, manual checks still work. */
+  auto_update_check_enabled: boolean
   service_quota_enabled: boolean
   affiliate_enabled: boolean
   allow_user_view_error_requests?: boolean

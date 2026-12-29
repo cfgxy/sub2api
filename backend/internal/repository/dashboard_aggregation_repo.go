@@ -112,6 +112,15 @@ func (r *dashboardAggregationRepository) aggregateRangeInTx(ctx context.Context,
 	return nil
 }
 
+func lockGroupUsageRollupState(ctx context.Context, tx *sql.Tx) error {
+	var id int16
+	if err := tx.QueryRowContext(ctx, `
+		SELECT id FROM usage_group_rollup_state WHERE id = 1 FOR UPDATE
+	`).Scan(&id); err != nil {
+		return fmt.Errorf("锁定分组用量汇总水位: %w", err)
+	}
+	return nil
+}
 func (r *dashboardAggregationRepository) RecomputeRange(ctx context.Context, start, end time.Time) error {
 	if r == nil || r.sql == nil {
 		return nil
@@ -258,6 +267,11 @@ func (r *dashboardAggregationRepository) cleanupUsageLogsBatches(ctx context.Con
 				SELECT tableoid, ctid
 				FROM usage_logs
 				WHERE created_at < $1
+				  AND NOT EXISTS (
+					SELECT 1
+					FROM enterprise_usage_attributions
+					WHERE enterprise_usage_attributions.usage_log_id = usage_logs.id
+				  )
 				ORDER BY created_at ASC, id ASC
 				LIMIT $2
 			)
@@ -275,6 +289,71 @@ func (r *dashboardAggregationRepository) cleanupUsageLogsBatches(ctx context.Con
 			return nil
 		}
 	}
+}
+
+func cleanupUsageLogsBatchWithRollupInvalidation(ctx context.Context, db *sql.DB, cutoff time.Time) (int64, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	rollback := func(err error) (int64, error) {
+		_ = tx.Rollback()
+		return 0, err
+	}
+
+	if err := lockGroupUsageRollupState(ctx, tx); err != nil {
+		return rollback(err)
+	}
+	rows, err := tx.QueryContext(ctx, `
+		WITH victims AS (
+			SELECT tableoid, ctid
+			FROM usage_logs
+			WHERE created_at < $1
+			  AND NOT EXISTS (
+				SELECT 1
+				FROM enterprise_usage_attributions
+				WHERE enterprise_usage_attributions.usage_log_id = usage_logs.id
+			  )
+			ORDER BY created_at ASC, id ASC
+			LIMIT $2
+		)
+		DELETE FROM usage_logs
+		WHERE (tableoid, ctid) IN (SELECT tableoid, ctid FROM victims)
+		RETURNING created_at
+	`, cutoff.UTC(), usageLogsCleanupBatchSize)
+	if err != nil {
+		return rollback(err)
+	}
+
+	var affected int64
+	var earliestDeletedAt time.Time
+	for rows.Next() {
+		var deletedAt time.Time
+		if err := rows.Scan(&deletedAt); err != nil {
+			_ = rows.Close()
+			return rollback(err)
+		}
+		affected++
+		if earliestDeletedAt.IsZero() || deletedAt.Before(earliestDeletedAt) {
+			earliestDeletedAt = deletedAt
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return rollback(err)
+	}
+	if err := rows.Close(); err != nil {
+		return rollback(err)
+	}
+	if affected > 0 {
+		if err := invalidateGroupUsageRollupsAt(ctx, tx, earliestDeletedAt); err != nil {
+			return rollback(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return affected, nil
 }
 
 func (r *dashboardAggregationRepository) CleanupUsageBillingDedup(ctx context.Context, cutoff time.Time) error {
@@ -583,47 +662,62 @@ func isPostgresLockNotAvailable(err error) bool {
 // 删除后按其中最早的时刻使日桶失效；状态行的 FOR KEY SHARE 使失效与重建的登记、发布串行。
 // DROP 需要父表 ACCESS EXCLUSIVE 锁，排队期间会挡住 usage_logs 写入，因此限定锁等待时长。
 func (r *dashboardAggregationRepository) dropUsageLogsPartition(ctx context.Context, name string) error {
-	drop := func(q sqlExecutor) error {
-		var expiredBefore time.Time
-		if err := scanSingleRow(ctx, q, `
-			SELECT expired_before
-			FROM usage_group_rollup_state
-			WHERE id = 1
-			FOR KEY SHARE
-		`, nil, &expiredBefore); err != nil {
-			return fmt.Errorf("读取分组用量汇总保留下界: %w", err)
-		}
-		var earliestRetained sql.NullTime
-		if err := scanSingleRow(ctx, q,
-			fmt.Sprintf("SELECT MIN(created_at) FROM %s WHERE created_at >= $1", pq.QuoteIdentifier(name)),
-			[]any{expiredBefore.UTC()}, &earliestRetained,
-		); err != nil {
-			return err
-		}
-		if _, err := q.ExecContext(ctx, fmt.Sprintf("DROP TABLE IF EXISTS %s", pq.QuoteIdentifier(name))); err != nil {
-			return err
-		}
-		if earliestRetained.Valid {
-			return invalidateGroupUsageRollupsAt(ctx, q, earliestRetained.Time)
-		}
-		return nil
-	}
-
 	db, ok := r.sql.(*sql.DB)
 	if !ok {
-		return drop(r.sql)
+		return fmt.Errorf("drop usage logs partition requires *sql.DB")
 	}
+	return dropUsageLogsPartitionWithRollupInvalidation(ctx, db, name, truncateToMonthUTC(r.now()))
+}
+
+func dropUsageLogsPartitionWithRollupInvalidation(ctx context.Context, db *sql.DB, name string, monthStart time.Time) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
+	rollback := func(err error) error { _ = tx.Rollback(); return err }
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", usageLogsPartitionDropLockTimeout.Milliseconds())); err != nil {
-		_ = tx.Rollback()
-		return err
+		return rollback(err)
 	}
-	if err := drop(tx); err != nil {
-		_ = tx.Rollback()
-		return err
+	if err := lockGroupUsageRollupState(ctx, tx); err != nil {
+		return rollback(err)
+	}
+	partition := pq.QuoteIdentifier(name)
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("LOCK TABLE %s IN EXCLUSIVE MODE", partition)); err != nil {
+		return rollback(err)
+	}
+	var hasAttributedUsage bool
+	if err := tx.QueryRowContext(ctx, fmt.Sprintf(`
+		SELECT EXISTS (
+			SELECT 1 FROM %s AS usage_log
+			JOIN enterprise_usage_attributions AS attribution ON attribution.usage_log_id = usage_log.id
+		)
+	`, partition)).Scan(&hasAttributedUsage); err != nil {
+		return rollback(err)
+	}
+	if hasAttributedUsage {
+		var earliestDeletedAt sql.NullTime
+		if err := tx.QueryRowContext(ctx, fmt.Sprintf(`
+			WITH deleted AS (
+				DELETE FROM %s AS usage_log
+				WHERE NOT EXISTS (SELECT 1 FROM enterprise_usage_attributions AS attribution WHERE attribution.usage_log_id = usage_log.id)
+				RETURNING created_at
+			)
+			SELECT MIN(created_at) FROM deleted
+		`, partition)).Scan(&earliestDeletedAt); err != nil {
+			return rollback(err)
+		}
+		if earliestDeletedAt.Valid {
+			if err := invalidateGroupUsageRollupsAt(ctx, tx, earliestDeletedAt.Time); err != nil {
+				return rollback(err)
+			}
+		}
+		return tx.Commit()
+	}
+	if err := invalidateGroupUsageRollupsAt(ctx, tx, monthStart); err != nil {
+		return rollback(err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("DROP TABLE IF EXISTS %s", partition)); err != nil {
+		return rollback(err)
 	}
 	return tx.Commit()
 }

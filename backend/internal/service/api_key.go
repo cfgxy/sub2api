@@ -28,14 +28,18 @@ func IsWindowExpired(windowStart *time.Time, duration time.Duration) bool {
 }
 
 type APIKey struct {
-	ID          int64
-	UserID      int64
-	Key         string
-	Name        string
-	GroupID     *int64
-	Status      string
-	IPWhitelist []string
-	IPBlacklist []string
+	ID                             int64
+	UserID                         int64
+	Key                            string
+	Name                           string
+	GroupID                        *int64
+	Status                         string
+	EnterpriseAttributionCandidate bool
+	// EnterpriseAttributionIdentity 仅存活于已认证请求，不写入认证缓存。
+	// 它将企业员工归属的线性化点固定在 API Key 认证成功时。
+	EnterpriseAttributionIdentity *EnterpriseUsageAttributionIdentity
+	IPWhitelist                   []string
+	IPBlacklist                   []string
 	// 预编译的 IP 规则，用于认证热路径避免重复 ParseIP/ParseCIDR。
 	CompiledIPWhitelist *ip.CompiledIPRules `json:"-"`
 	CompiledIPBlacklist *ip.CompiledIPRules `json:"-"`
@@ -62,6 +66,13 @@ type APIKey struct {
 	Window5hStart *time.Time // Start of current 5h window
 	Window1dStart *time.Time // Start of current 1d window
 	Window7dStart *time.Time // Start of current 7d window
+
+	// EnterpriseEmployeeWeeklyLimit is request-scoped state populated from the
+	// primary database after enterprise attribution is finalized. It preserves
+	// the ordinary 0 = unlimited semantics for non-employee API keys while
+	// making a zero employee allocation a hard deny.
+	EnterpriseEmployeeWeeklyLimit bool
+	EnterpriseWeeklyWindowAnchor  *time.Time
 }
 
 func (k *APIKey) IsActive() bool {
@@ -70,7 +81,7 @@ func (k *APIKey) IsActive() bool {
 
 // HasRateLimits returns true if any rate limit window is configured
 func (k *APIKey) HasRateLimits() bool {
-	return k.RateLimit5h > 0 || k.RateLimit1d > 0 || k.RateLimit7d > 0
+	return k.EnterpriseEmployeeWeeklyLimit || k.RateLimit5h > 0 || k.RateLimit1d > 0 || k.RateLimit7d > 0
 }
 
 // IsExpired checks if the API key has expired

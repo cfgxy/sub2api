@@ -32,7 +32,9 @@ var (
 	// ErrAPIKeyExists is internal only: it may describe a unique-constraint race
 	// or an existing key owned by another user. It must never reach API clients,
 	// otherwise key creation becomes an API key existence oracle.
-	ErrAPIKeyExists = infraerrors.Conflict("API_KEY_EXISTS", "api key already exists")
+	ErrAPIKeyExists                                       = infraerrors.Conflict("API_KEY_EXISTS", "api key already exists")
+	ErrEnterpriseAttributionUnavailable                   = infraerrors.ServiceUnavailable("ENTERPRISE_ATTRIBUTION_UNAVAILABLE", "enterprise attribution is temporarily unavailable")
+	ErrEnterpriseEmployeeWeeklyAllocationStateUnavailable = infraerrors.ServiceUnavailable("ENTERPRISE_EMPLOYEE_WEEKLY_ALLOCATION_STATE_UNAVAILABLE", "enterprise employee weekly allocation state is temporarily unavailable")
 	// ErrAPIKeyUnavailable is the single client-facing rejection for custom keys.
 	// It intentionally does not distinguish a malformed key from a collision with
 	// an existing key, so callers cannot probe which keys exist.
@@ -53,6 +55,9 @@ var (
 	ErrAPIKeyRateLimit5hExceeded = infraerrors.TooManyRequests("API_KEY_RATE_5H_EXCEEDED", "api key 5小时限额已用完")
 	ErrAPIKeyRateLimit1dExceeded = infraerrors.TooManyRequests("API_KEY_RATE_1D_EXCEEDED", "api key 日限额已用完")
 	ErrAPIKeyRateLimit7dExceeded = infraerrors.TooManyRequests("API_KEY_RATE_7D_EXCEEDED", "api key 7天限额已用完")
+	// ErrEnterpriseEmployeeWeeklyAllocationExceeded 表示员工被分配的企业周额度已用完。
+	// 它不得与普通 API Key 的滚动 7 天限额混用，以便协议层稳定区分拒绝来源。
+	ErrEnterpriseEmployeeWeeklyAllocationExceeded = infraerrors.TooManyRequests("ENTERPRISE_EMPLOYEE_WEEKLY_ALLOCATION_EXCEEDED", "enterprise employee weekly allocation exhausted")
 )
 
 const (
@@ -132,6 +137,24 @@ type APIKeyRepository interface {
 	IncrementRateLimitUsage(ctx context.Context, id int64, cost float64) error
 	ResetRateLimitWindows(ctx context.Context, id int64) error
 	GetRateLimitData(ctx context.Context, id int64) (*APIKeyRateLimitData, error)
+}
+
+type enterpriseUsageAttributionIdentityResolver interface {
+	ResolveEnterpriseUsageAttributionIdentity(context.Context, int64, string, *int64) (*EnterpriseUsageAttributionIdentity, error)
+}
+
+// enterpriseEmployeeWeeklyLimitSynchronizer updates the existing API-key 7d
+// fields from the authoritative employee allocation after identity resolution.
+// The state is intentionally kept on api_keys instead of creating a second
+// employee-usage ledger.
+type enterpriseEmployeeWeeklyLimitSynchronizer interface {
+	SyncEnterpriseEmployeeWeeklyLimit(context.Context, int64, *EnterpriseUsageAttributionIdentity) (*EnterpriseEmployeeWeeklyLimitState, error)
+}
+
+type EnterpriseEmployeeWeeklyLimitState struct {
+	RateLimit7d        float64
+	Usage7d            float64
+	WeeklyWindowAnchor time.Time
 }
 
 type apiKeyAllByUserIDLister interface {
@@ -510,6 +533,12 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 	if err != nil {
 		return nil, fmt.Errorf("get user: %w", err)
 	}
+	// 企业专用上游用户只能通过员工 Key 生命周期分配凭据，封闭通用 Key CRUD 旁路。
+	if dedicated, err := isEnterpriseDedicatedUser(ctx, s.apiKeyRepo, userID); err != nil {
+		return nil, fmt.Errorf("check enterprise dedicated user: %w", err)
+	} else if dedicated {
+		return nil, ErrInsufficientPerms
+	}
 
 	// 验证 IP 白名单格式
 	if len(req.IPWhitelist) > 0 {
@@ -782,7 +811,7 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 			return nil, err
 		}
 		entry, _ := value.(*APIKeyAuthCacheEntry)
-		if apiKey, used, err := s.applyAuthCacheEntry(key, entry); used {
+		if apiKey, used, err := s.applyLoadedAuthCacheEntry(key, entry); used {
 			if err != nil {
 				return nil, fmt.Errorf("get api key: %w", err)
 			}
@@ -794,7 +823,7 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 		if err != nil {
 			return nil, err
 		}
-		if apiKey, used, err := s.applyAuthCacheEntry(key, entry); used {
+		if apiKey, used, err := s.applyLoadedAuthCacheEntry(key, entry); used {
 			if err != nil {
 				return nil, fmt.Errorf("get api key: %w", err)
 			}
@@ -812,6 +841,69 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 	return apiKey, nil
 }
 
+// FinalizeEnterpriseUsageAttribution rechecks enterprise candidate credentials against
+// the primary database and freezes the identity selected by that read snapshot.
+func (s *APIKeyService) FinalizeEnterpriseUsageAttribution(
+	ctx context.Context,
+	apiKey *APIKey,
+	credential string,
+	subscription *UserSubscription,
+) error {
+	if apiKey == nil || !apiKey.EnterpriseAttributionCandidate {
+		return nil
+	}
+	resolver, ok := s.apiKeyRepo.(enterpriseUsageAttributionIdentityResolver)
+	if !ok {
+		return ErrEnterpriseAttributionUnavailable
+	}
+	var upstreamSubscriptionID *int64
+	if subscription != nil {
+		value := subscription.ID
+		upstreamSubscriptionID = &value
+	}
+	identity, err := resolver.ResolveEnterpriseUsageAttributionIdentity(ctx, apiKey.ID, credential, upstreamSubscriptionID)
+	if err != nil {
+		return err
+	}
+	if identity == nil {
+		apiKey.EnterpriseAttributionIdentity = nil
+		return nil
+	}
+	copy := *identity
+	copy.EmployeeID = cloneUsageAttributionInt64(identity.EmployeeID)
+	copy.DailyWindowAnchor = cloneUsageAttributionTime(identity.DailyWindowAnchor)
+	copy.WeeklyWindowAnchor = cloneUsageAttributionTime(identity.WeeklyWindowAnchor)
+	copy.MonthlyWindowAnchor = cloneUsageAttributionTime(identity.MonthlyWindowAnchor)
+	apiKey.EnterpriseAttributionIdentity = &copy
+	if copy.EmployeeID == nil {
+		return nil
+	}
+	synchronizer, ok := s.apiKeyRepo.(enterpriseEmployeeWeeklyLimitSynchronizer)
+	if !ok {
+		return ErrEnterpriseAttributionUnavailable
+	}
+	state, err := synchronizer.SyncEnterpriseEmployeeWeeklyLimit(ctx, apiKey.ID, &copy)
+	if err != nil {
+		if errors.Is(err, ErrAPIKeyNotFound) {
+			return err
+		}
+		return ErrEnterpriseAttributionUnavailable
+	}
+	if state == nil {
+		return ErrEnterpriseAttributionUnavailable
+	}
+	anchor := state.WeeklyWindowAnchor.UTC()
+	apiKey.EnterpriseEmployeeWeeklyLimit = true
+	apiKey.EnterpriseWeeklyWindowAnchor = &anchor
+	apiKey.RateLimit7d = state.RateLimit7d
+	apiKey.Usage7d = state.Usage7d
+	apiKey.Window7dStart = &anchor
+	if s.rateLimitCacheInvalid != nil {
+		_ = s.rateLimitCacheInvalid.InvalidateAPIKeyRateLimit(ctx, apiKey.ID)
+	}
+	return nil
+}
+
 // Update 更新API Key
 func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req UpdateAPIKeyRequest) (*APIKey, error) {
 	if err := validateUpdateAPIKeyRequest(req); err != nil {
@@ -824,6 +916,11 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 
 	// 验证所有权
 	if apiKey.UserID != userID {
+		return nil, ErrInsufficientPerms
+	}
+	if assigned, err := isEnterpriseAssignedAPIKey(ctx, s.apiKeyRepo, id); err != nil {
+		return nil, fmt.Errorf("check enterprise api key assignment: %w", err)
+	} else if assigned {
 		return nil, ErrInsufficientPerms
 	}
 
@@ -977,6 +1074,11 @@ func (s *APIKeyService) Delete(ctx context.Context, id int64, userID int64) erro
 	if ownerID != userID {
 		return ErrInsufficientPerms
 	}
+	if assigned, err := isEnterpriseAssignedAPIKey(ctx, s.apiKeyRepo, id); err != nil {
+		return fmt.Errorf("check enterprise api key assignment: %w", err)
+	} else if assigned {
+		return ErrInsufficientPerms
+	}
 
 	// 事务内:写审计 + 软删除(tombstone)。
 	if err := s.apiKeyRepo.DeleteWithAudit(ctx, id); err != nil {
@@ -989,6 +1091,30 @@ func (s *APIKeyService) Delete(ctx context.Context, id int64, userID int64) erro
 	s.lastUsedTouchL1.Delete(id)
 
 	return nil
+}
+
+type enterpriseAssignedAPIKeyChecker interface {
+	IsEnterpriseAssigned(context.Context, int64) (bool, error)
+}
+
+type enterpriseDedicatedUserChecker interface {
+	IsEnterpriseDedicatedUser(context.Context, int64) (bool, error)
+}
+
+func isEnterpriseAssignedAPIKey(ctx context.Context, repo APIKeyRepository, id int64) (bool, error) {
+	checker, ok := repo.(enterpriseAssignedAPIKeyChecker)
+	if !ok {
+		return false, nil
+	}
+	return checker.IsEnterpriseAssigned(ctx, id)
+}
+
+func isEnterpriseDedicatedUser(ctx context.Context, repo APIKeyRepository, userID int64) (bool, error) {
+	checker, ok := repo.(enterpriseDedicatedUserChecker)
+	if !ok {
+		return false, nil
+	}
+	return checker.IsEnterpriseDedicatedUser(ctx, userID)
 }
 
 // ValidateKey 验证API Key是否有效（用于认证中间件）

@@ -156,7 +156,14 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 	defer inflightDone()
 
 	sessionHash := h.gatewayService.GenerateExplicitSessionHash(c, body)
-	requestCtx := service.WithOpenAIImageSizeRouting(service.WithOpenAIImagesEndpoint(service.WithOpenAIImageGenerationIntent(c.Request.Context())), parsed.Size)
+	pricingCtx, pricingAt := h.gatewayService.WithOpenAIRequestPricingContext(
+		service.WithOpenAIProfitControlSuppressed(c.Request.Context()), apiKey.GroupID,
+	)
+	c.Request = c.Request.WithContext(pricingCtx)
+	requestCtx := service.WithOpenAIImageSizeRouting(
+		service.WithOpenAIImagesEndpoint(service.WithOpenAIImageGenerationIntent(pricingCtx)),
+		parsed.Size,
+	)
 
 	maxAccountSwitches := h.maxAccountSwitches
 	switchCount := 0
@@ -431,6 +438,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 				RequestPayloadHash: requestPayloadHash,
 				APIKeyService:      h.apiKeyService,
 				QuotaPlatform:      quotaPlatform,
+				PricingAt:          pricingAt,
 				SessionID:          sessionID,
 				ChannelUsageFields: channelUsageFields,
 			}); err != nil {

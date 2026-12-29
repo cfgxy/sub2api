@@ -13,11 +13,17 @@ import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { resolveRouteDocumentTitle } from './title'
+import { enterpriseRoutes } from './enterpriseRoutes'
+import { resolveEnterpriseEntry, resolveEnterpriseNavigation } from './enterpriseGuard'
+import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
+import { useEnterpriseBrandStore } from '@/stores/enterpriseBrand'
+import { enterpriseAPI } from '@/api/enterprise'
 
 /**
  * Route definitions with lazy loading
  */
 const routes: RouteRecordRaw[] = [
+  ...enterpriseRoutes,
   // ==================== Setup Routes ====================
   {
     path: '/setup',
@@ -47,6 +53,16 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: false,
       title: 'Login',
       titleKey: 'home.login'
+    }
+  },
+  {
+    path: '/admin/login',
+    name: 'AdminLogin',
+    component: () => import('@/views/auth/LoginView.vue'),
+    meta: {
+      requiresAuth: false,
+      title: 'Platform Login',
+      titleKey: 'admin.platformLogin.title'
     }
   },
   {
@@ -187,6 +203,16 @@ const routes: RouteRecordRaw[] = [
   },
 
   // ==================== User Routes ====================
+  {
+    path: '/model-pricing',
+    name: 'ModelPricing',
+    component: () => import('@/views/ModelPricingView.vue'),
+    meta: {
+      requiresAuth: true,
+      title: '模型与价格',
+      titleKey: 'modelPricing.title'
+    }
+  },
   {
     path: '/',
     redirect: '/home'
@@ -436,6 +462,30 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'admin.dashboard.title',
       descriptionKey: 'admin.dashboard.description'
     }
+  },
+  {
+    path: '/admin/enterprises',
+    name: 'AdminEnterprises',
+    component: () => import('@/views/admin/EnterprisesView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Enterprise Tenants', titleKey: 'admin.enterprise.list.title' }
+  },
+  {
+    path: '/admin/enterprises/new',
+    name: 'AdminEnterpriseCreate',
+    component: () => import('@/views/admin/EnterpriseCreateView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Create Enterprise', titleKey: 'admin.enterprise.create.title' }
+  },
+  {
+    path: '/admin/enterprises/brand-presets',
+    name: 'AdminEnterpriseBrandPresets',
+    component: () => import('@/views/admin/EnterpriseBrandPresetsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Brand Presets', titleKey: 'admin.enterprise.presets.title' }
+  },
+  {
+    path: '/admin/enterprises/:id',
+    name: 'AdminEnterpriseDetail',
+    component: () => import('@/views/admin/EnterpriseDetailView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Enterprise Detail', titleKey: 'admin.enterprise.detail.title' }
   },
   {
     path: '/admin/ops',
@@ -774,7 +824,7 @@ let authInitialized = false
 const navigationLoading = useNavigationLoadingState()
 // 延迟初始化预加载，传入 router 实例
 let routePrefetch: ReturnType<typeof useRoutePrefetch> | null = null
-const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal']
+const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/admin/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal']
 const BACKEND_MODE_CALLBACK_PATHS = [
   '/auth/callback',
   '/auth/linuxdo/callback',
@@ -805,6 +855,39 @@ function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: bo
 router.beforeEach(async (to, _from, next) => {
   // 开始导航加载状态
   navigationLoading.startNavigation()
+
+  if (to.path === '/' || to.path === '/home') {
+    const enterpriseAuth = useEnterpriseAuthStore()
+    enterpriseAuth.restore()
+    const target = await resolveEnterpriseEntry(to.path, enterpriseAPI.getBrand, {
+      authenticated: enterpriseAuth.isAuthenticated,
+      role: enterpriseAuth.principal?.role,
+      forcePasswordChange: enterpriseAuth.mustChangePassword,
+    })
+    if (target) {
+      next(target)
+      return
+    }
+  }
+
+  if (to.path.startsWith('/enterprise')) {
+    const enterpriseAuth = useEnterpriseAuthStore()
+    enterpriseAuth.restore()
+    const brandStore = useEnterpriseBrandStore()
+    const redirect = resolveEnterpriseNavigation({
+      requiresEnterpriseAuth: to.meta.requiresEnterpriseAuth as boolean | undefined,
+      enterpriseRole: to.meta.enterpriseRole as 'admin' | 'employee' | undefined,
+    }, to.path, {
+      authenticated: enterpriseAuth.isAuthenticated,
+      role: enterpriseAuth.principal?.role,
+      forcePasswordChange: enterpriseAuth.mustChangePassword,
+    })
+    const brandName = brandStore.activeBrand?.enterprise_name?.trim() || '企业工作台'
+    document.title = resolveRouteDocumentTitle(to, brandName)
+    if (redirect) next(redirect)
+    else next()
+    return
+  }
 
   const authStore = useAuthStore()
 
@@ -842,7 +925,7 @@ router.beforeEach(async (to, _from, next) => {
   // If route doesn't require auth, allow access
   if (!requiresAuth) {
     // If already authenticated and trying to access login/register, redirect to appropriate dashboard
-    if (authStore.isAuthenticated && (to.path === '/login' || to.path === '/register')) {
+    if (authStore.isAuthenticated && (to.path === '/login' || to.path === '/admin/login' || to.path === '/register')) {
       // In backend mode, non-admin users should NOT be redirected away from login
       // (they are blocked from all protected routes, so redirecting would cause a loop)
       if (appStore.backendModeEnabled && !authStore.isAdmin) {
@@ -898,9 +981,11 @@ router.beforeEach(async (to, _from, next) => {
 
   // Route requires authentication
   if (!authStore.isAuthenticated) {
-    // Not authenticated, redirect to login
+    // Not authenticated, redirect to login.
+    // 平台专属路由（requiresAdmin）走独立的 /admin/login 入口，避免把注册、OAuth、Passkey
+    // 等普通用户入口带入平台管理主体的登录流程。
     next({
-      path: '/login',
+      path: requiresAdmin ? '/admin/login' : '/login',
       query: { redirect: to.fullPath } // Save intended destination
     })
     return

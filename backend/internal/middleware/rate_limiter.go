@@ -26,6 +26,7 @@ const (
 // RateLimitOptions 限流可选配置
 type RateLimitOptions struct {
 	FailureMode RateLimitFailureMode
+	KeyFunc     func(c *gin.Context, clientIP string) string
 	// IPv6PrefixBits 按网段（如 64）合并 IPv6 客户端计数，避免轮换同一分配内的地址绕过限流；0 表示按单个地址计数。
 	IPv6PrefixBits int
 }
@@ -155,7 +156,12 @@ func (r *RateLimiter) LimitWithOptions(key string, limit int, window time.Durati
 	}
 
 	return func(c *gin.Context) {
-		result, err := r.Allow(c.Request.Context(), key+":"+rateLimitClientKey(clientIPForRateLimit(c), opts.IPv6PrefixBits), limit, window)
+		clientIP := clientIPForRateLimit(c)
+		keySuffix := rateLimitClientKey(clientIP, opts.IPv6PrefixBits)
+		if opts.KeyFunc != nil {
+			keySuffix = opts.KeyFunc(c, clientIP)
+		}
+		result, err := r.Allow(c.Request.Context(), key+":"+keySuffix, limit, window)
 		if err != nil {
 			log.Printf("[RateLimit] redis error: key=%s mode=%s err=%v", r.prefix+key, failureModeLabel(failureMode), err)
 			if failureMode == RateLimitFailClose {

@@ -132,6 +132,27 @@ func RegisterAdminRoutes(
 
 		// 操作审计日志
 		registerAuditLogRoutes(admin, h, stepUpAuth)
+
+		// 企业租户开通与生命周期
+		if h.Enterprise != nil {
+			admin.GET("/enterprises", h.Enterprise.ListPlatformEnterprises)
+			admin.POST("/enterprises", h.Enterprise.CreatePlatformEnterprise)
+			admin.GET("/enterprises/:id", h.Enterprise.GetPlatformEnterprise)
+			admin.POST("/enterprises/:id/subscriptions/refresh", h.Enterprise.RefreshPlatformEnterpriseSubscriptions)
+			admin.POST("/enterprises/:id/disable", h.Enterprise.DisablePlatformEnterprise)
+			admin.POST("/enterprises/:id/enable", h.Enterprise.EnablePlatformEnterprise)
+			admin.PUT("/enterprises/:id/portal-host", h.Enterprise.UpdatePlatformEnterpriseHost)
+			admin.PUT("/enterprises/:id/seats", h.Enterprise.UpdatePlatformEnterpriseSeats)
+
+			admin.GET("/enterprise-brand-presets", h.Enterprise.ListPlatformBrandPresets)
+			admin.POST("/enterprise-brand-presets", h.Enterprise.CreatePlatformBrandPreset)
+			admin.GET("/enterprise-brand-presets/:id", h.Enterprise.GetPlatformBrandPreset)
+			admin.PUT("/enterprise-brand-presets/:id", h.Enterprise.UpdatePlatformBrandPreset)
+			admin.POST("/enterprise-brand-presets/:id/disable", h.Enterprise.DisablePlatformBrandPreset)
+			admin.POST("/enterprise-brand-presets/:id/enable", h.Enterprise.EnablePlatformBrandPreset)
+			admin.POST("/enterprise-brand-presets/assets", h.Enterprise.UploadPlatformBrandAsset)
+			admin.GET("/enterprise-brand-presets/assets/:assetId", h.Enterprise.GetPlatformBrandAsset)
+		}
 	}
 }
 

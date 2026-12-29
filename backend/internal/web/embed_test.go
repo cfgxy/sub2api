@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -125,11 +126,16 @@ func TestInjectSiteFavicon(t *testing.T) {
 		assert.NotContains(t, string(result), `/logo.png`)
 	})
 
-	t.Run("supports_relative_and_data_image_urls", func(t *testing.T) {
+	t.Run("supports_relative_image_urls", func(t *testing.T) {
 		html := []byte(`<link rel="icon" href="/logo.png" />`)
 
 		assert.Contains(t, string(injectSiteFavicon(html, []byte(`{"site_logo":"/uploads/logo.svg"}`))), `/uploads/logo.svg`)
-		assert.Contains(t, string(injectSiteFavicon(html, []byte(`{"site_logo":"data:image/png;base64,abc"}`))), `data:image/png;base64,abc`)
+	})
+
+	t.Run("defers_data_image_urls", func(t *testing.T) {
+		html := []byte(`<link rel="icon" href="/logo.png" />`)
+
+		assert.Equal(t, string(html), string(injectSiteFavicon(html, []byte(`{"site_logo":"data:image/png;base64,abc"}`))))
 	})
 
 	t.Run("rejects_unsafe_logo_urls", func(t *testing.T) {
@@ -298,6 +304,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 		// Nonce placeholder should be replaced
 		assert.NotContains(t, body, NonceHTMLPlaceholder)
 		assert.Contains(t, body, `nonce="`+testNonce+`"`)
+		assert.Contains(t, body, `<script id="enterprise-branding" nonce="`+testNonce+`">`)
 	})
 
 	t.Run("caches_html_content", func(t *testing.T) {
@@ -331,7 +338,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 		assert.Contains(t, w2.Body.String(), `nonce="nonce2"`)
 	})
 
-	t.Run("sets_etag_header", func(t *testing.T) {
+	t.Run("does_not_expose_an_etag_for_nonce_html", func(t *testing.T) {
 		provider := &mockSettingsProvider{
 			settings: map[string]string{"test": "value"},
 		}
@@ -346,13 +353,10 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 
 		server.serveIndexHTML(c)
 
-		etag := w.Header().Get("ETag")
-		assert.NotEmpty(t, etag)
-		assert.True(t, strings.HasPrefix(etag, `"`))
-		assert.True(t, strings.HasSuffix(etag, `"`))
+		assert.Empty(t, w.Header().Get("ETag"))
 	})
 
-	t.Run("returns_304_only_when_no_nonce_is_present", func(t *testing.T) {
+	t.Run("returns_current_nonce_for_conditional_request", func(t *testing.T) {
 		provider := &mockSettingsProvider{
 			settings: map[string]string{"test": "value"},
 		}
@@ -360,63 +364,41 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 		server, err := NewFrontendServer(provider)
 		require.NoError(t, err)
 
-		// No nonce in context means the cached body has no per-request part.
+		// The policy and the HTML must use the same nonce on every response.
 		router := gin.New()
+		router.Use(middleware.SecurityHeaders(config.CSPConfig{Enabled: true}, nil))
 		router.Use(server.Middleware())
 
-		// First request to populate cache and get ETag
 		w1 := httptest.NewRecorder()
 		req1 := httptest.NewRequest(http.MethodGet, "/", nil)
 		router.ServeHTTP(w1, req1)
-		etag := w1.Header().Get("ETag")
+		require.Equal(t, http.StatusOK, w1.Code)
+		assert.Equal(t, "no-store", w1.Header().Get("Cache-Control"))
+
+		etag := server.cache.Get().ETag
 		require.NotEmpty(t, etag)
-
-		// Second request with If-None-Match
-		w2 := httptest.NewRecorder()
-		req2 := httptest.NewRequest(http.MethodGet, "/", nil)
-		req2.Header.Set("If-None-Match", etag)
-		router.ServeHTTP(w2, req2)
-
-		assert.Equal(t, http.StatusNotModified, w2.Code)
-		assert.Empty(t, w2.Body.String())
-		assertNoStoreHTMLHeaders(t, w2.Header())
-	})
-
-	t.Run("serves_fresh_html_when_cached_nonce_is_stale", func(t *testing.T) {
-		provider := &mockSettingsProvider{
-			settings: map[string]string{"test": "value"},
+		responses := []*httptest.ResponseRecorder{w1}
+		for _, path := range []string{"/", "/dashboard", "/admin/enterprises"} {
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Header.Set("If-None-Match", etag)
+			router.ServeHTTP(w, req)
+			require.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			assert.Empty(t, w.Header().Get("ETag"))
+			responses = append(responses, w)
 		}
-
-		server, err := NewFrontendServer(provider)
-		require.NoError(t, err)
-
-		router := gin.New()
-		router.Use(func(c *gin.Context) {
-			c.Set(middleware.CSPNonceKey, c.GetHeader("X-Test-Nonce"))
-			c.Next()
-		})
-		router.Use(server.Middleware())
-
-		w1 := httptest.NewRecorder()
-		req1 := httptest.NewRequest(http.MethodGet, "/", nil)
-		req1.Header.Set("X-Test-Nonce", "first-nonce")
-		router.ServeHTTP(w1, req1)
-		etag := w1.Header().Get("ETag")
-		require.NotEmpty(t, etag)
-		assert.Contains(t, w1.Body.String(), `nonce="first-nonce"`)
-
-		// The document embeds the request nonce, so a matching ETag must not
-		// turn this into a 304 that reuses the previous nonce.
-		w2 := httptest.NewRecorder()
-		req2 := httptest.NewRequest(http.MethodGet, "/", nil)
-		req2.Header.Set("X-Test-Nonce", "second-nonce")
-		req2.Header.Set("If-None-Match", etag)
-		router.ServeHTTP(w2, req2)
-
-		assert.Equal(t, http.StatusOK, w2.Code)
-		assert.Contains(t, w2.Body.String(), `nonce="second-nonce"`)
-		assert.NotContains(t, w2.Body.String(), `nonce="first-nonce"`)
-		assertNoStoreHTMLHeaders(t, w2.Header())
+		assert.Equal(t, 1, provider.called)
+		for _, w := range responses {
+			csp := w.Header().Get("Content-Security-Policy")
+			nonceStart := strings.Index(csp, "'nonce-")
+			require.NotEqual(t, -1, nonceStart)
+			nonce := strings.SplitN(csp[nonceStart+len("'nonce-"):], "'", 2)[0]
+			assert.Contains(t, w.Body.String(), `nonce="`+nonce+`"`)
+			assert.Contains(t, w.Body.String(), `<script id="enterprise-branding" nonce="`+nonce+`">`)
+			assert.NotContains(t, w.Body.String(), NonceHTMLPlaceholder)
+		}
+		assert.NotEqual(t, responses[0].Header().Get("Content-Security-Policy"), responses[1].Header().Get("Content-Security-Policy"))
 	})
 
 	t.Run("sets_no_store_cache_headers", func(t *testing.T) {
@@ -434,7 +416,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 
 		server.serveIndexHTML(c)
 
-		assertNoStoreHTMLHeaders(t, w.Header())
+		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	})
 
 	t.Run("fallback_on_settings_error", func(t *testing.T) {
@@ -455,9 +437,32 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 
 		server.serveIndexHTML(c)
 
-		// Should still return 200 with base HTML
+		// Fallback must still replace all inline-script nonce placeholders.
 		assert.Equal(t, http.StatusOK, w.Code)
 		assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		assert.Contains(t, w.Body.String(), `<script id="enterprise-branding" nonce="nonce123">`)
+		assert.NotContains(t, w.Body.String(), NonceHTMLPlaceholder)
+	})
+
+	t.Run("fallback_on_settings_serialization_error_preserves_nonce", func(t *testing.T) {
+		provider := &mockSettingsProvider{
+			settings: make(chan int),
+		}
+
+		server, err := NewFrontendServer(provider)
+		require.NoError(t, err)
+
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c.Set(middleware.CSPNonceKey, "serialization-nonce")
+
+		server.serveIndexHTML(c)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), `<script id="enterprise-branding" nonce="serialization-nonce">`)
+		assert.NotContains(t, w.Body.String(), NonceHTMLPlaceholder)
 	})
 }
 
@@ -901,6 +906,38 @@ func TestServeEmbeddedFrontend(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code)
 		assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
 		assert.Contains(t, w.Body.String(), "<!doctype html>")
+	})
+
+	t.Run("matches_security_header_nonce_for_legacy_html_entrypoints", func(t *testing.T) {
+		router := gin.New()
+		router.Use(middleware.SecurityHeaders(config.CSPConfig{
+			Enabled: true,
+			Policy:  "default-src 'self'; script-src 'self' __CSP_NONCE__",
+		}, nil))
+		router.Use(ServeEmbeddedFrontend())
+
+		for _, path := range []string{"/", "/index.html", "/enterprise/login"} {
+			t.Run(path, func(t *testing.T) {
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				router.ServeHTTP(w, req)
+
+				assert.Equal(t, http.StatusOK, w.Code)
+				csp := w.Header().Get("Content-Security-Policy")
+				const noncePrefix = "'nonce-"
+				start := strings.Index(csp, noncePrefix)
+				require.NotEqual(t, -1, start)
+				nonceStart := start + len(noncePrefix)
+				nonceEnd := nonceStart + strings.Index(csp[nonceStart:], "'")
+				require.Greater(t, nonceEnd, nonceStart)
+				nonce := csp[nonceStart:nonceEnd]
+
+				body := w.Body.String()
+				assert.NotContains(t, body, NonceHTMLPlaceholder)
+				assert.Contains(t, body, `<script id="enterprise-branding" nonce="`+nonce+`">`)
+				assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			})
+		}
 	})
 
 	t.Run("serves_index_html_for_spa_routes", func(t *testing.T) {

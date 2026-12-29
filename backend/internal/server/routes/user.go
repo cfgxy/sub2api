@@ -17,6 +17,13 @@ func RegisterUserRoutes(
 	settingService *service.SettingService,
 	panelRateLimiter *middleware.PanelRateLimiter,
 ) {
+	enterpriseAllocations := v1.Group("")
+	enterpriseAllocations.Use(h.Enterprise.EnterpriseAdminOrJWT(gin.HandlerFunc(jwtAuth)))
+	enterpriseAllocations.Use(middleware.BackendModeAllocationGuard(settingService))
+	enterpriseAllocations.Use(panelRateLimiter.Global())
+	enterpriseAllocations.Use(gin.HandlerFunc(auditLog))
+	RegisterEnterpriseAllocationRoutes(enterpriseAllocations, h.EnterpriseAllocation)
+
 	authenticated := v1.Group("")
 	authenticated.Use(gin.HandlerFunc(jwtAuth))
 	authenticated.Use(middleware.BackendModeUserGuard(settingService))
@@ -162,4 +169,16 @@ func RegisterUserRoutes(
 			monitorV2.GET("/users", h.ChannelMonitorV2.Users)
 		}
 	}
+}
+
+func RegisterEnterpriseAllocationRoutes(
+	authenticated *gin.RouterGroup,
+	h *handler.EnterpriseAllocationHandler,
+) {
+	enterpriseSubscriptions := authenticated.Group("/enterprise/subscriptions")
+	enterpriseSubscriptions.GET("/allocation-policy", h.GetPolicy)
+	enterpriseSubscriptions.PUT("/allocation-policy", h.UpdatePolicy)
+	enterpriseSubscriptions.PUT("/:subscription_id/allocations/:employee_id", h.Set)
+	enterpriseSubscriptions.GET("/:subscription_id/allocations/:employee_id", h.Summary)
+	enterpriseSubscriptions.GET("/:subscription_id/allocations", h.List)
 }

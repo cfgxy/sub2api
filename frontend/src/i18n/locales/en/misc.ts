@@ -1,4 +1,8 @@
 export default {
+  modelPricing: {
+    title: 'Models & Prices',
+    loadFailed: 'Unable to load reference prices. Please sign in again or try later.'
+  },
 
   // Subscription Progress (Header component)
   subscriptionProgress: {
@@ -19,6 +23,11 @@ export default {
 
   // Version Badge
   version: {
+    unknown: 'Unknown version',
+    notChecked: 'Updates not checked',
+    checking: 'Checking for updates',
+    checkFailed: 'Update check failed; retry manually',
+
     currentVersion: 'Current Version',
     latestVersion: 'Latest Version',
     upToDate: "You're running the latest version.",

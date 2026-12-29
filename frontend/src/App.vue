@@ -6,9 +6,10 @@ import NavigationProgress from '@/components/common/NavigationProgress.vue'
 import AdminComplianceDialog from '@/components/admin/AdminComplianceDialog.vue'
 import { resolveRouteDocumentTitle } from '@/router/title'
 import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
-import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore, useAdminSettingsStore } from '@/stores'
+import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore, useAdminSettingsStore, useEnterpriseBrandStore } from '@/stores'
 import { getSetupStatus } from '@/api/setup'
 import { updateFavicon } from '@/utils/branding'
+import { isEnterprisePortalRoute } from '@/utils/enterpriseBranding'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 
@@ -20,8 +21,19 @@ const subscriptionStore = useSubscriptionStore()
 const announcementStore = useAnnouncementStore()
 const adminComplianceStore = useAdminComplianceStore()
 const adminSettingsStore = useAdminSettingsStore()
+const enterpriseBrandStore = useEnterpriseBrandStore()
+
+function isEnterpriseRoute(): boolean {
+  return isEnterprisePortalRoute(route.path)
+}
 
 function updateDocumentTitle() {
+  if (isEnterpriseRoute()) {
+    const brandName = enterpriseBrandStore.activeBrand?.enterprise_name?.trim() || '企业工作台'
+    document.title = resolveRouteDocumentTitle(route, brandName)
+    return
+  }
+
   const customMenuItems = [
     ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
     ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
@@ -31,13 +43,25 @@ function updateDocumentTitle() {
   })
 }
 
+watch(
+  () => route.path,
+  (path) => {
+    if (isEnterprisePortalRoute(path)) {
+      enterpriseBrandStore.ensureLoaded()
+    }
+  },
+  { immediate: true }
+)
+
 // Watch for site settings changes and update favicon/title
 watch(
-  () => appStore.siteLogo,
-  (newLogo) => {
-    if (newLogo) {
-      updateFavicon(newLogo)
+  [() => appStore.siteLogo, () => route.path, () => enterpriseBrandStore.faviconUrl, () => enterpriseBrandStore.loaded],
+  ([newLogo]) => {
+    if (isEnterpriseRoute()) {
+      updateFavicon(enterpriseBrandStore.faviconUrl)
+      return
     }
+    updateFavicon(newLogo || '')
   },
   { immediate: true }
 )
@@ -48,6 +72,7 @@ watch(
     () => route.meta.title,
     () => route.meta.titleKey,
     () => appStore.siteName,
+    () => enterpriseBrandStore.activeBrand?.enterprise_name,
     () => appStore.cachedPublicSettings?.custom_menu_items,
     () => appStore.cachedPublicSettings?.subscription_enabled,
     () => appStore.cachedPublicSettings?.payment_balance_disabled,
@@ -141,6 +166,11 @@ onBeforeUnmount(() => {
 
 onMounted(async () => {
   window.addEventListener('admin-compliance-required', onAdminComplianceRequired)
+
+  if (route.path.startsWith('/enterprise')) {
+    updateDocumentTitle()
+    return
+  }
 
   // Check if setup is needed
   try {

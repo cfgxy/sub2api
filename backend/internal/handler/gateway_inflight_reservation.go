@@ -91,10 +91,11 @@ func requestMaxOutputTokens(body []byte) int {
 // tokenInflightEstimate 文本类请求的估算输入。
 func tokenInflightEstimate(model string, body []byte) service.InflightEstimateRequest {
 	return service.InflightEstimateRequest{
-		Model:     model,
-		BodyBytes: len(body),
-		MaxTokens: requestMaxOutputTokens(body),
-		Kind:      service.InflightEstimateToken,
+		Model:              model,
+		BodyBytes:          len(body),
+		MaxTokens:          requestMaxOutputTokens(body),
+		Kind:               service.InflightEstimateToken,
+		RequestPayloadHash: service.HashUsageRequestPayload(body),
 	}
 }
 
@@ -158,7 +159,16 @@ func reserveInflightBalanceCtx(
 	subscription *service.UserSubscription,
 	req service.InflightEstimateRequest,
 ) (context.Context, func(), error) {
-	if billing == nil || estimator == nil || apiKey == nil || apiKey.User == nil || !billing.InflightReservationEnabled() {
+	if estimator == nil || apiKey == nil || apiKey.User == nil {
+		return ctx, inflightNoop, nil
+	}
+	if apiKey.EnterpriseEmployeeWeeklyLimit {
+		// Enterprise employee admission was already checked against settled
+		// authoritative usage. Do not estimate, serialize, or reserve it before
+		// the upstream request; actual usage is recorded after completion.
+		return ctx, inflightNoop, nil
+	}
+	if billing == nil || !billing.InflightReservationEnabled() {
 		return ctx, inflightNoop, nil
 	}
 	if apiKey.Group != nil && apiKey.Group.IsSubscriptionType() && subscription != nil {

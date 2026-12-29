@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/group"
 	"github.com/Wei-Shaw/sub2api/ent/schema/mixins"
 	"github.com/Wei-Shaw/sub2api/ent/user"
+	"github.com/Wei-Shaw/sub2api/internal/enterpriseallocation"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
 
@@ -108,6 +110,46 @@ func (r *apiKeyRepository) GetKeyAndOwnerID(ctx context.Context, id int64) (stri
 	return m.Key, m.UserID, nil
 }
 
+func (r *apiKeyRepository) IsEnterpriseAssigned(ctx context.Context, id int64) (bool, error) {
+	rows, err := r.sql.QueryContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM enterprise_key_assignments WHERE api_key_id = $1
+		)`, id)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		return false, rows.Err()
+	}
+	var assigned bool
+	if err := rows.Scan(&assigned); err != nil {
+		return false, err
+	}
+	return assigned, rows.Err()
+}
+
+func (r *apiKeyRepository) IsEnterpriseDedicatedUser(ctx context.Context, userID int64) (bool, error) {
+	rows, err := r.sql.QueryContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM enterprises
+			WHERE dedicated_upstream_user_id = $1
+		)`, userID)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		return false, rows.Err()
+	}
+	var dedicated bool
+	if err := rows.Scan(&dedicated); err != nil {
+		return false, err
+	}
+	return dedicated, rows.Err()
+}
+
 func (r *apiKeyRepository) GetByKey(ctx context.Context, key string) (*service.APIKey, error) {
 	m, err := r.activeQuery().
 		Where(apikey.KeyEQ(key)).
@@ -136,6 +178,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 			apikey.FieldGroupID,
 			apikey.FieldName,
 			apikey.FieldStatus,
+			apikey.FieldEnterpriseAttributionCandidate,
 			apikey.FieldIPWhitelist,
 			apikey.FieldIPBlacklist,
 			apikey.FieldQuota,
@@ -245,6 +288,146 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 		return nil, err
 	}
 	return apiKeyEntityToService(m), nil
+}
+
+// ResolveEnterpriseUsageAttributionIdentity 在最终校验候选凭据的同一读取快照内冻结企业归属。
+func (r *apiKeyRepository) ResolveEnterpriseUsageAttributionIdentity(
+	ctx context.Context,
+	apiKeyID int64,
+	credential string,
+	upstreamSubscriptionID *int64,
+) (*service.EnterpriseUsageAttributionIdentity, error) {
+	if r.sql == nil || apiKeyID <= 0 || credential == "" {
+		return nil, service.ErrAPIKeyNotFound
+	}
+	var enterpriseID int64
+	var enterpriseSubscriptionID, userSubscriptionID, resolvedUpstreamSubscriptionID sql.NullInt64
+	var employeeID, generation, assignmentSubscriptionID, assignmentGroupID sql.NullInt64
+	var dailyWindowStart, weeklyWindowStart, monthlyWindowStart sql.NullTime
+	var hasActiveAssignment bool
+	err := scanSingleRow(ctx, r.sql, `
+		WITH candidate AS (
+			SELECT api_key.id,
+			       api_key.user_id,
+			       api_key.group_id,
+			       enterprise.id AS enterprise_id,
+			       assignment.id AS assignment_id,
+			       assignment.employee_id,
+			       assignment.generation,
+			       assignment.upstream_user_subscription_id AS assignment_subscription_id,
+			       assignment.upstream_group_id AS assignment_group_id
+			FROM api_keys AS api_key
+			JOIN enterprises AS enterprise
+			  ON enterprise.dedicated_upstream_user_id = api_key.user_id
+			 AND enterprise.status = 'active'
+			LEFT JOIN LATERAL (
+			    SELECT candidate.id, candidate.employee_id, candidate.generation,
+			           candidate.upstream_user_subscription_id,
+			           candidate.upstream_group_id
+			    FROM enterprise_key_assignments AS candidate
+			    JOIN enterprise_employees AS employee
+			      ON employee.enterprise_id = candidate.enterprise_id
+			     AND employee.id = candidate.employee_id
+			     AND employee.status = 'active'
+			    WHERE candidate.enterprise_id = enterprise.id
+			      AND candidate.api_key_id = api_key.id
+			      AND candidate.status = 'active'
+			    ORDER BY candidate.generation DESC, candidate.id DESC
+			    LIMIT 1
+			) AS assignment ON TRUE
+			WHERE api_key.id = $1
+			  AND api_key.key = $2
+			  AND api_key.deleted_at IS NULL
+			  AND api_key.status IN ('active', 'expired', 'quota_exhausted')
+			  AND api_key.enterprise_attribution_candidate = TRUE
+		)
+		SELECT candidate.enterprise_id,
+		       enterprise_subscription.id,
+		       user_subscription.id,
+		       COALESCE(candidate.assignment_subscription_id, $3::bigint),
+		       candidate.employee_id,
+		       candidate.generation,
+		       candidate.assignment_subscription_id,
+		       candidate.assignment_group_id,
+		       user_subscription.daily_window_start,
+		       user_subscription.weekly_window_start,
+		       user_subscription.monthly_window_start,
+		       EXISTS (
+		           SELECT 1
+		           FROM enterprise_key_assignments AS active_assignment
+		           WHERE active_assignment.api_key_id = candidate.id
+		             AND active_assignment.status = 'active'
+		       ) AS has_active_assignment
+		FROM candidate
+		LEFT JOIN enterprise_subscriptions AS enterprise_subscription
+		  ON enterprise_subscription.enterprise_id = candidate.enterprise_id
+		 AND enterprise_subscription.upstream_user_subscription_id =
+		     COALESCE(candidate.assignment_subscription_id, $3::bigint)
+		 AND enterprise_subscription.status = 'active'
+		 AND enterprise_subscription.activated_at IS NOT NULL
+		 AND enterprise_subscription.ended_at IS NULL
+		LEFT JOIN user_subscriptions AS user_subscription
+		  ON user_subscription.id = COALESCE(candidate.assignment_subscription_id, $3::bigint)
+		 AND user_subscription.user_id = candidate.user_id
+		 AND user_subscription.deleted_at IS NULL
+		 AND user_subscription.status = 'active'
+		 AND user_subscription.starts_at <= CURRENT_TIMESTAMP
+		 AND user_subscription.expires_at > CURRENT_TIMESTAMP
+		 AND (
+		     (candidate.assignment_id IS NOT NULL AND user_subscription.group_id = candidate.assignment_group_id
+		       AND candidate.group_id = candidate.assignment_group_id)
+		     OR (candidate.assignment_id IS NULL AND
+		       (candidate.group_id IS NULL OR user_subscription.group_id = candidate.group_id))
+		 )
+		ORDER BY enterprise_subscription.activated_at DESC, enterprise_subscription.id DESC
+			LIMIT 1`, []any{apiKeyID, credential, upstreamSubscriptionID},
+		&enterpriseID, &enterpriseSubscriptionID, &userSubscriptionID, &resolvedUpstreamSubscriptionID,
+		&employeeID, &generation, &assignmentSubscriptionID, &assignmentGroupID,
+		&dailyWindowStart, &weeklyWindowStart, &monthlyWindowStart, &hasActiveAssignment)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, service.ErrAPIKeyNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if upstreamSubscriptionID != nil && assignmentSubscriptionID.Valid &&
+		assignmentSubscriptionID.Int64 != *upstreamSubscriptionID {
+		return nil, service.ErrEnterpriseAttributionUnavailable
+	}
+	if !employeeID.Valid && hasActiveAssignment {
+		return nil, service.ErrEnterpriseAttributionUnavailable
+	}
+	if !enterpriseSubscriptionID.Valid || !userSubscriptionID.Valid || !resolvedUpstreamSubscriptionID.Valid {
+		if hasActiveAssignment {
+			return nil, service.ErrEnterpriseAttributionUnavailable
+		}
+		return nil, nil
+	}
+	identity := &service.EnterpriseUsageAttributionIdentity{
+		EnterpriseID:             enterpriseID,
+		EnterpriseSubscriptionID: enterpriseSubscriptionID.Int64,
+		UpstreamSubscriptionID:   resolvedUpstreamSubscriptionID.Int64,
+		Classification:           "controlled_external",
+		WindowAnchorsResolved:    true,
+		DailyWindowAnchor:        apiKeyNullTimePointer(dailyWindowStart),
+		WeeklyWindowAnchor:       apiKeyNullTimePointer(weeklyWindowStart),
+		MonthlyWindowAnchor:      apiKeyNullTimePointer(monthlyWindowStart),
+	}
+	if employeeID.Valid {
+		value := employeeID.Int64
+		identity.EmployeeID = &value
+		identity.AssignmentGeneration = generation.Int64
+		identity.Classification = "employee"
+	}
+	return identity, nil
+}
+
+func apiKeyNullTimePointer(value sql.NullTime) *time.Time {
+	if !value.Valid {
+		return nil
+	}
+	result := value.Time.UTC()
+	return &result
 }
 
 func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fields service.APIKeyUpdateFields) error {
@@ -443,7 +626,10 @@ func (r *apiKeyRepository) apiKeyListByUserIDQuery(userID int64, filters service
 	if filters.Search != "" {
 		q = q.Where(apikey.Or(
 			apikey.NameContainsFold(filters.Search),
-			apikey.KeyContainsFold(filters.Search),
+			apikey.And(
+				apikey.EnterpriseAttributionCandidateEQ(false),
+				apikey.KeyContainsFold(filters.Search),
+			),
 		))
 	}
 	if filters.Status != "" {
@@ -833,10 +1019,14 @@ func (r *apiKeyRepository) IncrementRateLimitUsage(ctx context.Context, id int64
 		UPDATE api_keys SET
 			usage_5h = CASE WHEN window_5h_start IS NOT NULL AND window_5h_start + INTERVAL '5 hours' <= NOW() THEN $1 ELSE usage_5h + $1 END,
 			usage_1d = CASE WHEN window_1d_start IS NOT NULL AND window_1d_start + INTERVAL '24 hours' <= NOW() THEN $1 ELSE usage_1d + $1 END,
-			usage_7d = CASE WHEN window_7d_start IS NOT NULL AND window_7d_start + INTERVAL '7 days' <= NOW() THEN $1 ELSE usage_7d + $1 END,
+			usage_7d = CASE
+				WHEN EXISTS (SELECT 1 FROM enterprise_key_assignments assignment WHERE assignment.api_key_id = api_keys.id AND assignment.status = 'active') THEN LEAST(rate_limit_7d, usage_7d + $1)
+				WHEN window_7d_start IS NOT NULL AND window_7d_start + INTERVAL '7 days' <= NOW() THEN $1 ELSE usage_7d + $1 END,
 			window_5h_start = CASE WHEN window_5h_start IS NULL OR window_5h_start + INTERVAL '5 hours' <= NOW() THEN NOW() ELSE window_5h_start END,
 			window_1d_start = CASE WHEN window_1d_start IS NULL OR window_1d_start + INTERVAL '24 hours' <= NOW() THEN date_trunc('day', NOW()) ELSE window_1d_start END,
-			window_7d_start = CASE WHEN window_7d_start IS NULL OR window_7d_start + INTERVAL '7 days' <= NOW() THEN date_trunc('day', NOW()) ELSE window_7d_start END,
+			window_7d_start = CASE
+				WHEN EXISTS (SELECT 1 FROM enterprise_key_assignments assignment WHERE assignment.api_key_id = api_keys.id AND assignment.status = 'active') THEN window_7d_start
+				WHEN window_7d_start IS NULL OR window_7d_start + INTERVAL '7 days' <= NOW() THEN date_trunc('day', NOW()) ELSE window_7d_start END,
 			updated_at = NOW()
 		WHERE id = $2 AND deleted_at IS NULL`,
 		cost, id)
@@ -851,8 +1041,12 @@ func (r *apiKeyRepository) ResetRateLimitWindows(ctx context.Context, id int64) 
 			window_5h_start = CASE WHEN window_5h_start IS NOT NULL AND window_5h_start + INTERVAL '5 hours' <= NOW() THEN NOW() ELSE window_5h_start END,
 			usage_1d = CASE WHEN window_1d_start IS NOT NULL AND window_1d_start + INTERVAL '24 hours' <= NOW() THEN 0 ELSE usage_1d END,
 			window_1d_start = CASE WHEN window_1d_start IS NOT NULL AND window_1d_start + INTERVAL '24 hours' <= NOW() THEN date_trunc('day', NOW()) ELSE window_1d_start END,
-			usage_7d = CASE WHEN window_7d_start IS NOT NULL AND window_7d_start + INTERVAL '7 days' <= NOW() THEN 0 ELSE usage_7d END,
-			window_7d_start = CASE WHEN window_7d_start IS NOT NULL AND window_7d_start + INTERVAL '7 days' <= NOW() THEN date_trunc('day', NOW()) ELSE window_7d_start END,
+			usage_7d = CASE
+				WHEN EXISTS (SELECT 1 FROM enterprise_key_assignments assignment WHERE assignment.api_key_id = api_keys.id AND assignment.status = 'active') THEN usage_7d
+				WHEN window_7d_start IS NOT NULL AND window_7d_start + INTERVAL '7 days' <= NOW() THEN 0 ELSE usage_7d END,
+			window_7d_start = CASE
+				WHEN EXISTS (SELECT 1 FROM enterprise_key_assignments assignment WHERE assignment.api_key_id = api_keys.id AND assignment.status = 'active') THEN window_7d_start
+				WHEN window_7d_start IS NOT NULL AND window_7d_start + INTERVAL '7 days' <= NOW() THEN date_trunc('day', NOW()) ELSE window_7d_start END,
 			updated_at = NOW()
 		WHERE id = $1 AND deleted_at IS NULL`,
 		id)
@@ -884,34 +1078,177 @@ func (r *apiKeyRepository) GetRateLimitData(ctx context.Context, id int64) (resu
 	return data, rows.Err()
 }
 
+// SyncEnterpriseEmployeeWeeklyLimit makes api_keys the execution state for an
+// employee allocation. The lock order is shared with lifecycle and billing:
+// employee, enterprise, assignment/key, enterprise subscription, upstream
+// subscription, allocation. This must remain a transaction because the window
+// anchor and the carried usage are one state transition.
+func (r *apiKeyRepository) SyncEnterpriseEmployeeWeeklyLimit(
+	ctx context.Context,
+	apiKeyID int64,
+	identity *service.EnterpriseUsageAttributionIdentity,
+) (*service.EnterpriseEmployeeWeeklyLimitState, error) {
+	if identity == nil || identity.EmployeeID == nil || identity.EnterpriseID <= 0 ||
+		identity.EnterpriseSubscriptionID <= 0 || identity.UpstreamSubscriptionID <= 0 || identity.WeeklyWindowAnchor == nil {
+		return nil, service.ErrAPIKeyNotFound
+	}
+	db, ok := r.sql.(*sql.DB)
+	if !ok {
+		return nil, fmt.Errorf("enterprise employee weekly limit requires a database transaction")
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var ignored int64
+	if err = tx.QueryRowContext(ctx, `
+		SELECT id FROM enterprise_employees
+		WHERE enterprise_id = $1 AND id = $2 AND status = 'active'
+		FOR UPDATE`, identity.EnterpriseID, *identity.EmployeeID).Scan(&ignored); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, service.ErrAPIKeyNotFound
+		}
+		return nil, err
+	}
+	if err = tx.QueryRowContext(ctx, `
+		SELECT id FROM enterprises WHERE id = $1 AND status = 'active' FOR UPDATE`, identity.EnterpriseID).Scan(&ignored); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, service.ErrAPIKeyNotFound
+		}
+		return nil, err
+	}
+	var assignedKeyID, assignedGeneration int64
+	if err = tx.QueryRowContext(ctx, `
+		SELECT assignment.api_key_id, assignment.generation
+		FROM enterprise_key_assignments AS assignment
+		WHERE assignment.enterprise_id = $1 AND assignment.employee_id = $2
+		  AND assignment.upstream_user_subscription_id = $3 AND assignment.status = 'active'
+		ORDER BY assignment.generation DESC, assignment.assigned_at DESC, assignment.id DESC
+		LIMIT 1 FOR UPDATE`, identity.EnterpriseID, *identity.EmployeeID, identity.UpstreamSubscriptionID).Scan(&assignedKeyID, &assignedGeneration); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, service.ErrAPIKeyNotFound
+		}
+		return nil, err
+	}
+	if assignedKeyID != apiKeyID || (identity.AssignmentGeneration > 0 && assignedGeneration != identity.AssignmentGeneration) {
+		return nil, service.ErrAPIKeyNotFound
+	}
+	if err = tx.QueryRowContext(ctx, `SELECT id FROM api_keys WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, apiKeyID).Scan(&ignored); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, service.ErrAPIKeyNotFound
+		}
+		return nil, err
+	}
+
+	var anchor time.Time
+	if err = tx.QueryRowContext(ctx, `
+		SELECT upstream_subscription.weekly_window_start
+		FROM enterprise_subscriptions AS enterprise_subscription
+		JOIN user_subscriptions AS upstream_subscription
+		  ON upstream_subscription.id = enterprise_subscription.upstream_user_subscription_id
+		 AND upstream_subscription.deleted_at IS NULL
+		WHERE enterprise_subscription.id = $1
+		  AND enterprise_subscription.enterprise_id = $2
+		  AND enterprise_subscription.upstream_user_subscription_id = $3
+		  AND enterprise_subscription.status = 'active'
+		FOR UPDATE OF enterprise_subscription, upstream_subscription`,
+		identity.EnterpriseSubscriptionID, identity.EnterpriseID, identity.UpstreamSubscriptionID).Scan(&anchor); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, service.ErrAPIKeyNotFound
+		}
+		return nil, err
+	}
+	anchor = anchor.UTC()
+	if !anchor.Equal(identity.WeeklyWindowAnchor.UTC()) {
+		return nil, service.ErrAPIKeyNotFound
+	}
+
+	var limitText sql.NullString
+	err = tx.QueryRowContext(ctx, enterpriseallocation.LockedEffectiveWeeklyAllocationQuery("$1", "$2", "$3", "$4"), identity.EnterpriseID, identity.EnterpriseSubscriptionID, *identity.EmployeeID, anchor).Scan(&limitText)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	limit := 0.0
+	if limitText.Valid {
+		if _, err = fmt.Sscan(limitText.String, &limit); err != nil {
+			return nil, err
+		}
+	}
+	var settledUsageText string
+	if err = tx.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(usage_log.actual_cost), 0)::NUMERIC(20,8)::text
+		FROM enterprise_usage_attributions AS attribution
+		JOIN usage_logs AS usage_log
+		  ON usage_log.id = attribution.usage_log_id
+		 AND usage_log.api_key_id = attribution.api_key_id
+		WHERE attribution.enterprise_id = $1
+		  AND attribution.subscription_id = $2
+		  AND attribution.employee_id = $3
+		  AND attribution.api_key_id = $4
+		  AND attribution.assignment_generation = $5
+		  AND attribution.window_type = 'week'
+		  AND attribution.window_anchor = $6
+		  AND attribution.classification = 'employee'`,
+		identity.EnterpriseID, identity.EnterpriseSubscriptionID, *identity.EmployeeID,
+		apiKeyID, assignedGeneration, anchor).Scan(&settledUsageText); err != nil {
+		return nil, err
+	}
+	settledUsage, err := strconv.ParseFloat(settledUsageText, 64)
+	if err != nil || settledUsage < 0 {
+		return nil, fmt.Errorf("invalid settled employee weekly usage %q: %w", settledUsageText, err)
+	}
+
+	state := &service.EnterpriseEmployeeWeeklyLimitState{RateLimit7d: limit, Usage7d: settledUsage, WeeklyWindowAnchor: anchor}
+	if err = tx.QueryRowContext(ctx, `
+		UPDATE api_keys
+		SET rate_limit_7d = $1,
+		    usage_7d = $2,
+		    window_7d_start = $3,
+		    updated_at = NOW()
+		WHERE id = $4 AND deleted_at IS NULL
+		RETURNING usage_7d`, limit, settledUsage, anchor, apiKeyID).Scan(&state.Usage7d); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, service.ErrAPIKeyNotFound
+		}
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return state, nil
+}
+
 func apiKeyEntityToService(m *dbent.APIKey) *service.APIKey {
 	if m == nil {
 		return nil
 	}
 	out := &service.APIKey{
-		ID:            m.ID,
-		UserID:        m.UserID,
-		Key:           m.Key,
-		Name:          m.Name,
-		Status:        m.Status,
-		IPWhitelist:   m.IPWhitelist,
-		IPBlacklist:   m.IPBlacklist,
-		LastUsedAt:    m.LastUsedAt,
-		CreatedAt:     m.CreatedAt,
-		UpdatedAt:     m.UpdatedAt,
-		GroupID:       m.GroupID,
-		Quota:         m.Quota,
-		QuotaUsed:     m.QuotaUsed,
-		ExpiresAt:     m.ExpiresAt,
-		RateLimit5h:   m.RateLimit5h,
-		RateLimit1d:   m.RateLimit1d,
-		RateLimit7d:   m.RateLimit7d,
-		Usage5h:       m.Usage5h,
-		Usage1d:       m.Usage1d,
-		Usage7d:       m.Usage7d,
-		Window5hStart: m.Window5hStart,
-		Window1dStart: m.Window1dStart,
-		Window7dStart: m.Window7dStart,
+		ID:                             m.ID,
+		UserID:                         m.UserID,
+		Key:                            m.Key,
+		Name:                           m.Name,
+		Status:                         m.Status,
+		EnterpriseAttributionCandidate: m.EnterpriseAttributionCandidate,
+		IPWhitelist:                    m.IPWhitelist,
+		IPBlacklist:                    m.IPBlacklist,
+		LastUsedAt:                     m.LastUsedAt,
+		CreatedAt:                      m.CreatedAt,
+		UpdatedAt:                      m.UpdatedAt,
+		GroupID:                        m.GroupID,
+		Quota:                          m.Quota,
+		QuotaUsed:                      m.QuotaUsed,
+		ExpiresAt:                      m.ExpiresAt,
+		RateLimit5h:                    m.RateLimit5h,
+		RateLimit1d:                    m.RateLimit1d,
+		RateLimit7d:                    m.RateLimit7d,
+		Usage5h:                        m.Usage5h,
+		Usage1d:                        m.Usage1d,
+		Usage7d:                        m.Usage7d,
+		Window5hStart:                  m.Window5hStart,
+		Window1dStart:                  m.Window1dStart,
+		Window7dStart:                  m.Window7dStart,
 	}
 	if m.Edges.User != nil {
 		out.User = userEntityToService(m.Edges.User)

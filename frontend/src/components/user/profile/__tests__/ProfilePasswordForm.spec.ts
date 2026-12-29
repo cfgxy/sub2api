@@ -60,6 +60,19 @@ describe('ProfilePasswordForm', () => {
     expect(wrapper.find('.input-error-text').exists()).toBe(false)
   })
 
+  it('rejects a password shorter than 8 characters before calling the API', async () => {
+    const shortPassword = 'Ab1cdef' // 7 位：下界拒绝，无组成复杂度要求
+    const wrapper = mount(ProfilePasswordForm)
+
+    await wrapper.get('#old_password').setValue('old-password')
+    await wrapper.get('#new_password').setValue(shortPassword)
+    await wrapper.get('#confirm_password').setValue(shortPassword)
+    await wrapper.get('form').trigger('submit.prevent')
+
+    expect(changePasswordMock).not.toHaveBeenCalled()
+    expect(showErrorMock).toHaveBeenCalledWith('Password must be at least 8 characters long')
+  })
+
   it.each([
     [{ status: 400, code: 'PASSWORD_INCORRECT', message: 'current password is incorrect' }, 'current password is incorrect'],
     [{ response: { data: { detail: 'backend failure' } } }, 'backend failure'],

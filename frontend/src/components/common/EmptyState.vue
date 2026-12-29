@@ -1,7 +1,11 @@
 <template>
   <div class="empty-state">
+    <div v-if="enterpriseIllustrationUrl" class="mb-5 flex justify-center" aria-hidden="true">
+      <img :src="enterpriseIllustrationUrl" class="h-24 w-48 object-contain" alt="" data-testid="enterprise-empty-illustration" />
+    </div>
     <!-- Icon -->
     <div
+      v-else
       class="mb-5 flex h-20 w-20 items-center justify-center rounded-2xl bg-gray-100 dark:bg-dark-800"
     >
       <slot name="icon">
@@ -54,8 +58,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { getActivePinia } from 'pinia'
 import type { Component } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
+import { isEnterprisePortalRoute } from '@/utils/enterpriseBranding'
+import { useEnterpriseBrandStore } from '@/stores/enterpriseBrand'
 
 const { t } = useI18n()
 
@@ -75,6 +82,13 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const displayTitle = computed(() => props.title || t('common.noData'))
+const enterpriseIllustrationUrl = computed(() => {
+  if (typeof window === 'undefined' || !isEnterprisePortalRoute(window.location.pathname)) {
+    return ''
+  }
+  if (!getActivePinia()) return ''
+  return useEnterpriseBrandStore().emptyIllustrationUrl
+})
 
 defineEmits(['action'])
 </script>

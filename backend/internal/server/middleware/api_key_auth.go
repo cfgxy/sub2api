@@ -19,6 +19,18 @@ import (
 
 const maxAPIKeyAuthorizationHeaderBytes = service.MaxAPIKeyCredentialBytes + 128
 
+func enterpriseEmployeeWeeklyAllocationExceeded(apiKey *service.APIKey, cfg *config.Config) bool {
+	if apiKey == nil || !apiKey.EnterpriseEmployeeWeeklyLimit {
+		return false
+	}
+	overage := 0.0
+	if cfg != nil {
+		overage = cfg.Billing.EnterpriseEmployeeWeeklyAllocationOverageUSD
+	}
+	maximum := apiKey.RateLimit7d + overage
+	return apiKey.RateLimit7d <= 0 || apiKey.Usage7d > maximum+0.000000001
+}
+
 // statusClientClosedRequest 非标准状态码 499：客户端在响应前断开。
 const statusClientClosedRequest = 499
 
@@ -176,17 +188,27 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		ctx = service.WithHeaderOverrideRequestScope(ctx, apiKey.User.ID, apiKey.ID, apiKey.GroupID)
 		c.Request = c.Request.WithContext(ctx)
 		billingInfoRequest := c.Request.URL.Path == "/v1/sub2api/billing"
+		// Staged video-file deletion is an authenticated cleanup operation and must
+		// remain available after the key balance reaches zero; DeleteVideoFile
+		// still enforces owner-scoped in-memory file deletion.
+		stagedVideoFileDelete := c.Request.Method == http.MethodDelete &&
+			(c.Request.URL.Path == "/v1/files" || strings.HasPrefix(c.Request.URL.Path, "/v1/files/"))
 		// Async image task polling only reads data that already belongs to the
 		// authenticated key and must remain available after the completed
 		// generation consumes the key's remaining balance.
-		skipBilling := c.Request.URL.Path == "/v1/usage" ||
-			billingInfoRequest ||
-			isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) ||
-			isStagedFileDelete(c.Request.Method, c.Request.URL.Path)
+		skipBilling := c.Request.URL.Path == "/v1/usage" || billingInfoRequest || isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) || stagedVideoFileDelete
+		var subscription *service.UserSubscription
 
 		// ── 4. SimpleMode → early return ─────────────────────────────
 
 		if cfg.RunMode == config.RunModeSimple {
+			if err := finalizeEnterpriseAttribution(c, apiKeyService, apiKey, apiKeyString, nil); err != nil {
+				return
+			}
+			if !skipBilling && enterpriseEmployeeWeeklyAllocationExceeded(apiKey, cfg) {
+				AbortWithError(c, http.StatusTooManyRequests, "ENTERPRISE_EMPLOYEE_WEEKLY_ALLOCATION_EXCEEDED", service.ErrEnterpriseEmployeeWeeklyAllocationExceeded.Error())
+				return
+			}
 			c.Set(string(ContextKeyAPIKey), apiKey)
 			c.Set(string(ContextKeyUser), AuthSubject{
 				UserID:      apiKey.User.ID,
@@ -203,7 +225,6 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 
 		// ── 5. 按端点需要加载订阅 ───────────────────────────────────
 
-		var subscription *service.UserSubscription
 		isSubscriptionType := apiKey.Group != nil && apiKey.Group.IsSubscriptionType()
 
 		// 倍率自省不需要订阅数据；/v1/usage 仍保留原有订阅读取行为。
@@ -281,6 +302,9 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		}
 
 		// ── 7. 设置上下文 → Next ─────────────────────────────────────
+		if err := finalizeEnterpriseAttribution(c, apiKeyService, apiKey, apiKeyString, subscription); err != nil {
+			return
+		}
 
 		if subscription != nil {
 			c.Set(string(ContextKeySubscription), subscription)
@@ -298,6 +322,32 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 
 		c.Next()
 	}
+}
+
+func finalizeEnterpriseAttribution(
+	c *gin.Context,
+	apiKeyService *service.APIKeyService,
+	apiKey *service.APIKey,
+	credential string,
+	subscription *service.UserSubscription,
+) error {
+	// 归属始终由 service 从主库解析；Simple Mode 无订阅上下文时也必须自解析有效企业订阅。
+	if err := apiKeyService.FinalizeEnterpriseUsageAttribution(c.Request.Context(), apiKey, credential, subscription); err != nil {
+		if errors.Is(err, service.ErrAPIKeyNotFound) {
+			recordInvalidAuthFailure(c, apiKeyService)
+			MarkIngressRejected(c, IngressRejectInvalidAPIKey)
+			AbortWithError(c, http.StatusUnauthorized, "INVALID_API_KEY", "Invalid API key")
+			return err
+		}
+		if errors.Is(err, service.ErrEnterpriseAttributionUnavailable) {
+			MarkIngressRejected(c, IngressRejectAPIKeyAuthOverloaded)
+			AbortWithError(c, http.StatusServiceUnavailable, "ENTERPRISE_ATTRIBUTION_UNAVAILABLE", "Enterprise attribution is temporarily unavailable")
+			return err
+		}
+		AbortWithError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to finalize enterprise API key attribution")
+		return err
+	}
+	return nil
 }
 
 func apiKeyHeadersTooLarge(c *gin.Context) bool {

@@ -23,8 +23,20 @@ const (
 	userExistsForBillingSQL     = `(?s)SELECT 1\s+FROM users\s+WHERE id = \$1 AND deleted_at IS NULL`
 	apiKeyQuotaIncrementSQL     = `(?s)UPDATE api_keys\s+SET quota_used = quota_used \+ \$1,.*WHERE id = \$2 AND deleted_at IS NULL\s+RETURNING`
 	apiKeyRateLimitIncrementSQL = `(?s)UPDATE api_keys SET\s+usage_5h = .*WHERE id = \$2 AND deleted_at IS NULL`
+	billingKeyAssignmentSQL     = `(?s)SELECT enterprise_id, employee_id\s+FROM enterprise_key_assignments\s+WHERE api_key_id = \$1`
+	billingKeyLockSQL           = `(?s)SELECT id\s+FROM api_keys\s+WHERE id = \$1 AND deleted_at IS NULL\s+FOR UPDATE`
 	accountQuotaIncrementSQL    = `(?s)UPDATE accounts SET extra = .*WHERE id = \$2 AND deleted_at IS NULL.*RETURNING`
 )
+
+func expectPersonalBillingKeyLock(mock sqlmock.Sqlmock, keyID int64, exists bool) {
+	mock.ExpectQuery(billingKeyAssignmentSQL).WithArgs(keyID).
+		WillReturnRows(sqlmock.NewRows([]string{"enterprise_id", "employee_id"}))
+	rows := sqlmock.NewRows([]string{"id"})
+	if exists {
+		rows.AddRow(keyID)
+	}
+	mock.ExpectQuery(billingKeyLockSQL).WithArgs(keyID).WillReturnRows(rows)
+}
 
 func TestDeductUsageBillingBalance_UsesSufficientBalanceGuard(t *testing.T) {
 	ctx := context.Background()
@@ -112,6 +124,7 @@ func TestApplyUsageBillingEffects_DeletedAPIKeyStillBillsBalance(t *testing.T) {
 	mock.ExpectBegin()
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
+	expectPersonalBillingKeyLock(mock, 7, false)
 	mock.ExpectQuery(conditionalBalanceDeductSQL).
 		WithArgs(10.0, int64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{"balance"}).AddRow(90.0))
@@ -184,6 +197,7 @@ func TestApplyUsageBillingEffects_APIKeyCounterErrorStillFails(t *testing.T) {
 	mock.ExpectBegin()
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
+	expectPersonalBillingKeyLock(mock, 7, true)
 	mock.ExpectExec(apiKeyRateLimitIncrementSQL).
 		WithArgs(10.0, int64(7)).
 		WillReturnError(sql.ErrConnDone)
@@ -451,5 +465,27 @@ func TestReleaseUsageBillingBatchImageBalance_SkipsWhenHoldNeverReserved(t *test
 	require.Nil(t, result.NewBalance)
 	require.Nil(t, result.FrozenBalance)
 	require.NoError(t, tx.Commit())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRecoverEnterpriseEmployeeUsage_ClosesCommittedRowsOnScanError(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	mock.ExpectQuery(billingKeyAssignmentSQL).
+		WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"enterprise_id", "employee_id"}).AddRow(int64(11), int64(17)))
+	mock.ExpectExec("UPDATE enterprise_employee_usage_reservations AS reservation").
+		WithArgs(int64(11), int64(17)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("SELECT request_id, source_api_key_id, actual_usd").
+		WithArgs(int64(11), int64(17)).
+		WillReturnRows(sqlmock.NewRows([]string{"request_id", "source_api_key_id", "actual_usd"}).
+			AddRow("recovery-request", int64(7), "not-a-number")).
+		RowsWillBeClosed()
+
+	err = (&usageBillingRepository{db: db}).RecoverEnterpriseEmployeeUsage(context.Background(), 7)
+	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

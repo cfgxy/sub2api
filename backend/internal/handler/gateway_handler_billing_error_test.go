@@ -41,11 +41,28 @@ func TestBillingErrorDetails_APIKeyRateLimitStillMaps(t *testing.T) {
 	}
 }
 
+func TestBillingErrorMachineCode_EnterpriseEmployeeAllocationIsDistinct(t *testing.T) {
+	status, errorType, _, _ := billingErrorDetails(service.ErrEnterpriseEmployeeWeeklyAllocationExceeded)
+
+	require.Equal(t, http.StatusTooManyRequests, status)
+	require.Equal(t, "rate_limit_exceeded", errorType)
+	require.Equal(t, "ENTERPRISE_EMPLOYEE_WEEKLY_ALLOCATION_EXCEEDED", billingErrorMachineCode(service.ErrEnterpriseEmployeeWeeklyAllocationExceeded))
+	require.Empty(t, billingErrorMachineCode(service.ErrAPIKeyRateLimit7dExceeded))
+}
+
 func TestBillingErrorDetails_BillingServiceUnavailableMapsTo503(t *testing.T) {
 	status, code, _, retryAfter := billingErrorDetails(service.ErrBillingServiceUnavailable)
 	require.Equal(t, http.StatusServiceUnavailable, status)
 	require.Equal(t, "billing_service_error", code)
 	require.Equal(t, 0, retryAfter, "non-RPM errors should not set Retry-After")
+}
+
+func TestBillingErrorDetails_EnterpriseEmployeeAllocationStateUnavailableMapsToDistinct503(t *testing.T) {
+	status, code, msg, retryAfter := billingErrorDetails(service.ErrEnterpriseEmployeeWeeklyAllocationStateUnavailable)
+	require.Equal(t, http.StatusServiceUnavailable, status)
+	require.Equal(t, "enterprise_employee_weekly_allocation_state_unavailable", code)
+	require.Contains(t, msg, "weekly allocation state")
+	require.Zero(t, retryAfter)
 }
 
 func TestBillingErrorDetails_UnknownErrorFallsBackTo403(t *testing.T) {
