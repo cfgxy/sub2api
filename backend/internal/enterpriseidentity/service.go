@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -74,6 +75,7 @@ var (
 	errSubscriptionUnavailable    = infraerrors.BadRequest("ENTERPRISE_SUBSCRIPTION_UNAVAILABLE", "dedicated upstream user has no active subscription")
 	errNotFound                   = infraerrors.NotFound("ENTERPRISE_OBJECT_NOT_FOUND", "enterprise object not found")
 	errEmployeeDepartmentInvalid  = infraerrors.BadRequest("ENTERPRISE_EMPLOYEE_DEPARTMENT_INVALID", "selected department is invalid")
+	errEmployeeSeatLimit          = infraerrors.Conflict("ENTERPRISE_EMPLOYEE_SEAT_LIMIT_REACHED", "enterprise employee seats are full; disable or terminate an active employee, or increase seats")
 	errConflict                   = infraerrors.Conflict("ENTERPRISE_CONFLICT", "enterprise object conflicts with an existing record")
 	errInvalidBrand               = infraerrors.BadRequest("INVALID_ENTERPRISE_BRAND", "enterprise brand content is invalid")
 	errBrandStorageFailed         = infraerrors.ServiceUnavailable("BRAND_STORAGE_FAILED", "enterprise brand storage is unavailable")
@@ -340,38 +342,37 @@ type EmployeeUsageQuery struct {
 }
 
 type BrandInput struct {
-	EnterpriseName          string         `json:"enterprise_name"`
-	Title                   string         `json:"title"`
-	Body                    string         `json:"body"`
-	Slogan                  string         `json:"slogan"`
-	ShowCopyright           bool           `json:"show_copyright"`
-	CopyrightName           string         `json:"copyright_name"`
-	BackgroundStyle         string         `json:"background_style"`
-	LoginLayout             string         `json:"login_layout"`
-	BackgroundObjectKey     string         `json:"-"`
-	BackgroundAssetID       string         `json:"-"`
-	LogoAssetID             string         `json:"-"`
-	LogoDarkAssetID         string         `json:"-"`
-	CompactIconAssetID      string         `json:"-"`
-	EmptyIllusAssetID       string         `json:"-"`
-	LogoStaticPath          string         `json:"-"`
-	LogoDarkStaticPath      string         `json:"-"`
-	CompactIconStaticPath   string         `json:"-"`
-	EmptyIllusStaticPath    string         `json:"-"`
-	BackgroundStaticPath    string         `json:"-"`
-	LogoURL                 string         `json:"logo_url"`
-	LogoDarkURL             string         `json:"logo_dark_url"`
-	CompactIconURL          string         `json:"compact_icon_url"`
-	EmptyIllustrationURL    string         `json:"empty_illustration_url"`
-	LogoSHA256              string         `json:"logo_sha256"`
-	LogoDarkSHA256          string         `json:"logo_dark_sha256"`
-	CompactIconSHA256       string         `json:"compact_icon_sha256"`
-	EmptyIllustrationSHA256 string         `json:"empty_illustration_sha256"`
-	BackgroundURL           string         `json:"background_url"`
-	BackgroundContentType   string         `json:"background_content_type"`
-	BackgroundSHA256        string         `json:"background_sha256"`
-	BackgroundSize          int64          `json:"background_size_bytes"`
-	Defaults                *BrandSnapshot `json:"defaults,omitempty"`
+	EnterpriseName         string         `json:"enterprise_name"`
+	Title                  string         `json:"title"`
+	Body                   string         `json:"body"`
+	Slogan                 string         `json:"slogan"`
+	ShowCopyright          bool           `json:"show_copyright"`
+	CopyrightName          string         `json:"copyright_name"`
+	BackgroundStyle        string         `json:"background_style"`
+	BackgroundObjectKey    string         `json:"-"`
+	BackgroundAssetID      string         `json:"-"`
+	LogoAssetID            string         `json:"-"`
+	LogoDarkAssetID        string         `json:"-"`
+	CompactIconAssetID     string         `json:"-"`
+	EmptyIllusAssetID      string         `json:"-"`
+	LogoStaticPath         string         `json:"-"`
+	LogoDarkStaticPath     string         `json:"-"`
+	CompactIconStaticPath  string         `json:"-"`
+	EmptyIllusStaticPath   string         `json:"-"`
+	BackgroundStaticPath   string         `json:"-"`
+	LogoURL                string         `json:"logo_url"`
+	LogoDarkURL            string         `json:"logo_dark_url"`
+	CompactIconURL         string         `json:"compact_icon_url"`
+	EmptyIllustrationURL   string         `json:"empty_illustration_url"`
+	LogoSHA256             string         `json:"logo_sha256"`
+	LogoDarkSHA256         string         `json:"logo_dark_sha256"`
+	CompactIconSHA256      string         `json:"compact_icon_sha256"`
+	EmptyIllustrationSHA256 string        `json:"empty_illustration_sha256"`
+	BackgroundURL          string         `json:"background_url"`
+	BackgroundContentType  string         `json:"background_content_type"`
+	BackgroundSHA256       string         `json:"background_sha256"`
+	BackgroundSize         int64          `json:"background_size_bytes"`
+	Defaults               *BrandSnapshot `json:"defaults,omitempty"`
 }
 
 func NewService(db *sql.DB, cfg *config.Config, mailer *platformservice.EmailService, imageStorageSettings *platformservice.ImageStorageSettingService, authCacheInvalidator APIKeyAuthCacheInvalidator) *Service {
@@ -519,7 +520,7 @@ func (s *Service) CreateEnterprise(ctx context.Context, input CreateEnterpriseIn
 		observedWindowStart = upstreamAnchor.Time
 	}
 
-	preset, err := s.resolvePresetForCreateEnterprise(ctx, tx, input.Host, input.BrandPresetID)
+	preset, err := s.resolvePresetForCreateEnterprise(ctx, tx, input.BrandPresetID)
 	if err != nil {
 		return nil, err
 	}
@@ -583,9 +584,9 @@ func setPlatformEnterpriseSeatMetrics(item *PlatformEnterprise) {
 	if item == nil {
 		return
 	}
-	item.SeatUsage = item.ActiveKeyCount
-	if item.ActiveKeyCount > int64(item.SeatCount) {
-		item.SeatOverage = item.ActiveKeyCount - int64(item.SeatCount)
+	item.SeatUsage = item.ActiveEmployeeCount
+	if item.ActiveEmployeeCount > int64(item.SeatCount) {
+		item.SeatOverage = item.ActiveEmployeeCount - int64(item.SeatCount)
 	}
 }
 
@@ -696,12 +697,13 @@ func (s *Service) RefreshPlatformEnterpriseSubscriptions(ctx context.Context, en
 	}
 
 	var currentEnterpriseSubscriptionID, currentUpstreamSubscriptionID int64
+	var currentObservedWindowStart time.Time
 	currentErr := tx.QueryRowContext(ctx, `
-		SELECT id, upstream_user_subscription_id
+		SELECT id, upstream_user_subscription_id, observed_weekly_window_start
 		FROM enterprise_subscriptions
 		WHERE enterprise_id = $1 AND status = 'active'
 		FOR UPDATE
-	`, enterpriseID).Scan(&currentEnterpriseSubscriptionID, &currentUpstreamSubscriptionID)
+	`, enterpriseID).Scan(&currentEnterpriseSubscriptionID, &currentUpstreamSubscriptionID, &currentObservedWindowStart)
 	if currentErr != nil && !errors.Is(currentErr, sql.ErrNoRows) {
 		return nil, currentErr
 	}
@@ -734,7 +736,10 @@ func (s *Service) RefreshPlatformEnterpriseSubscriptions(ctx context.Context, en
 		result.UpstreamUserSubscriptionID = &sourceSubscriptionID
 	}
 
-	needsLink := sourceErr == nil && (currentErr != nil || currentUpstreamSubscriptionID != sourceSubscriptionID)
+	needsLink := sourceErr == nil && (currentErr != nil ||
+		currentUpstreamSubscriptionID != sourceSubscriptionID ||
+		!sourceAnchor.Valid ||
+		!currentObservedWindowStart.Equal(sourceAnchor.Time))
 	var observedWindowStart time.Time
 	if needsLink {
 		if sourceAnchor.Valid {
@@ -764,8 +769,11 @@ func (s *Service) RefreshPlatformEnterpriseSubscriptions(ctx context.Context, en
 		}
 	}
 
-	actor := fmt.Sprintf("platform_user:%d", actorUserID)
-	if currentErr == nil && (sourceErr != nil || currentUpstreamSubscriptionID != sourceSubscriptionID) {
+	actor := "system"
+	if actorUserID > 0 {
+		actor = fmt.Sprintf("platform_user:%d", actorUserID)
+	}
+	if currentErr == nil && (sourceErr != nil || needsLink) {
 		if _, err = tx.ExecContext(ctx, `
 			UPDATE enterprise_subscriptions
 			SET status = 'ended', ended_at = NOW(), actor_ref = $2, updated_at = NOW()
@@ -1010,9 +1018,9 @@ func (s *Service) UpdateEnterpriseHost(ctx context.Context, id, actorUserID int6
 	return tx.Commit()
 }
 
-// UpdateEnterpriseSeats changes the sellable employee-key capacity and the
-// matching dedicated upstream-user concurrency in one transaction. Existing
-// keys are never revoked when the new capacity is below current usage.
+// UpdateEnterpriseSeats changes the active-employee capacity and the matching
+// dedicated upstream-user concurrency in one transaction. Existing employees
+// are never disabled or terminated when the new capacity is below current use.
 func (s *Service) UpdateEnterpriseSeats(ctx context.Context, id, actorUserID int64, seatCount int, reason string) error {
 	reason = strings.TrimSpace(reason)
 	if id <= 0 || reason == "" || seatCount < minEnterpriseSeatCount || seatCount > maxEnterpriseSeatCount {
@@ -2177,39 +2185,62 @@ func (s *Service) CreateEmployee(ctx context.Context, enterpriseID int64, email,
 	item := new(Employee)
 	var dept sql.NullInt64
 	actor := auditActor(ctx)
-	insertEmployee := func(q queryRower) error {
-		return q.QueryRowContext(ctx, `
-			INSERT INTO enterprise_employees (enterprise_id, email, current_email, password_hash, department_id, status, must_change_password, initial_password_expires_at)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err = enforceEnterpriseEmployeeSeatLimit(ctx, tx, enterpriseID); err != nil {
+		return nil, err
+	}
+	err = tx.QueryRowContext(ctx, `
+		INSERT INTO enterprise_employees (enterprise_id, email, current_email, password_hash, department_id, status, must_change_password, initial_password_expires_at)
 		SELECT $1, $2, $2, $3, $4, 'active', TRUE, NOW() + INTERVAL '24 hours'
 		WHERE $4::bigint IS NULL OR EXISTS (SELECT 1 FROM enterprise_departments WHERE enterprise_id = $1 AND id = $4 AND status = 'active')
 		RETURNING id, current_email, status, department_id, must_change_password, version
 		`, enterpriseID, email, string(hash), departmentID).Scan(&item.ID, &item.Email, &item.Status, &dept, &item.MustChange, &item.Version)
-	}
-	if actor == "" {
-		err = insertEmployee(s.db)
-	} else {
-		tx, txErr := s.db.BeginTx(ctx, nil)
-		if txErr != nil {
-			return nil, txErr
-		}
-		defer func() { _ = tx.Rollback() }()
-		err = insertEmployee(tx)
-		if err == nil {
-			if auditErr := writeAuditEvent(ctx, tx, enterpriseID, "employee.created", "employee", &item.ID, map[string]any{"result": "success", "employee_id": item.ID, "department_id": departmentID}); auditErr != nil {
-				return nil, auditErr
-			}
-		}
-		if err == nil {
-			err = tx.Commit()
-		}
-	}
 	if err != nil {
 		return nil, errConflict
+	}
+	if actor != "" {
+		if err = writeAuditEvent(ctx, tx, enterpriseID, "employee.created", "employee", &item.ID, map[string]any{"result": "success", "employee_id": item.ID, "department_id": departmentID}); err != nil {
+			return nil, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
 	}
 	if dept.Valid {
 		item.DepartmentID = &dept.Int64
 	}
 	return item, nil
+}
+
+func enforceEnterpriseEmployeeSeatLimit(ctx context.Context, tx *sql.Tx, enterpriseID int64) error {
+	var seatCount, activeEmployeeCount int
+	// Serializing on the enterprise row makes concurrent creates/reactivations
+	// share one authoritative count without blocking writes for other tenants.
+	err := tx.QueryRowContext(ctx, `
+		SELECT enterprise.seat_count,
+		       (SELECT COUNT(*) FROM enterprise_employees AS employee
+		        WHERE employee.enterprise_id = enterprise.id AND employee.status = 'active')
+		FROM enterprises AS enterprise
+		WHERE enterprise.id = $1 AND enterprise.status = 'active'
+		FOR UPDATE`, enterpriseID).Scan(&seatCount, &activeEmployeeCount)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if activeEmployeeCount >= seatCount {
+		return errEmployeeSeatLimit.WithMetadata(map[string]string{
+			"active_employee_count": strconv.Itoa(activeEmployeeCount),
+			"seat_count":            strconv.Itoa(seatCount),
+			"seat_overage":          strconv.Itoa(max(0, activeEmployeeCount-seatCount)),
+		})
+	}
+	return nil
 }
 
 // generateInitialPassword 生成无易混淆字符的随机初始密码，仅供管理员一次性交付。
@@ -2293,8 +2324,9 @@ func (s *Service) UpdateEmployee(ctx context.Context, enterpriseID, employeeID i
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	var currentStatus string
 	var currentVersion int64
-	err = tx.QueryRowContext(ctx, `SELECT version FROM enterprise_employees WHERE enterprise_id = $1 AND id = $2 AND status <> 'terminated' FOR UPDATE`, enterpriseID, employeeID).Scan(&currentVersion)
+	err = tx.QueryRowContext(ctx, `SELECT status, version FROM enterprise_employees WHERE enterprise_id = $1 AND id = $2 AND status <> 'terminated' FOR UPDATE`, enterpriseID, employeeID).Scan(&currentStatus, &currentVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errNotFound
 	}
@@ -2316,6 +2348,11 @@ func (s *Service) UpdateEmployee(ctx context.Context, enterpriseID, employeeID i
 			return conflictErr
 		}
 		return conflictErr
+	}
+	if currentStatus != "active" && status == "active" {
+		if err := enforceEnterpriseEmployeeSeatLimit(ctx, tx, enterpriseID); err != nil {
+			return err
+		}
 	}
 
 	result, err := tx.ExecContext(ctx, `
@@ -2494,20 +2531,6 @@ func (s *Service) invalidateAuthCacheByKeys(ctx context.Context, keys []string) 
 	}
 }
 
-// guideAPIEndpoint reads from the tenant's assigned, platform-owned preset.
-// Tenants without an assigned preset keep the platform default.
-func (s *Service) guideAPIEndpoint(ctx context.Context, enterpriseID int64) (string, error) {
-	var endpoint string
-	err := s.db.QueryRowContext(ctx, `
-		SELECT COALESCE(preset.guide_api_base_url, defaults.guide_api_base_url)
-		FROM enterprises AS tenant
-		LEFT JOIN enterprise_branding AS brand ON brand.enterprise_id = tenant.id
-		LEFT JOIN enterprise_brand_presets AS preset ON preset.id = brand.source_preset_id
-		LEFT JOIN enterprise_brand_presets AS defaults ON defaults.code = 'painuoyun_default'
-		WHERE tenant.id = $1`, enterpriseID).Scan(&endpoint)
-	return endpoint, err
-}
-
 func (s *Service) GetBrand(ctx context.Context, enterpriseID int64) (*BrandInput, error) {
 	brand := new(BrandInput)
 	var rawSnapshot []byte
@@ -2516,7 +2539,7 @@ func (s *Service) GetBrand(ctx context.Context, enterpriseID int64) (*BrandInput
 		SELECT COALESCE(NULLIF(BTRIM(branding.enterprise_name), ''), enterprise.name, ''), enterprise.name,
 		       COALESCE(branding.title, ''), COALESCE(branding.body, ''), COALESCE(branding.slogan, ''),
 		       COALESCE(branding.show_copyright, TRUE), COALESCE(branding.copyright_name, ''),
-		       COALESCE(branding.background_style, 'painuoyun_gradient'), COALESCE(branding.login_layout, 'stacked'),
+		       COALESCE(branding.background_style, 'painuoyun_gradient'),
 		       COALESCE(branding.background_object_key, ''), COALESCE(branding.background_asset_id::text, ''), COALESCE(branding.background_content_type, ''),
 		       COALESCE(branding.background_sha256, ''), COALESCE(branding.background_size_bytes, 0),
 		       COALESCE(branding.logo_asset_id::text, ''), COALESCE(logo_asset.sha256, ''),
@@ -2537,7 +2560,7 @@ func (s *Service) GetBrand(ctx context.Context, enterpriseID int64) (*BrandInput
 	`, enterpriseID).Scan(
 		&brand.EnterpriseName, &enterpriseNameFallback,
 		&brand.Title, &brand.Body, &brand.Slogan,
-		&brand.ShowCopyright, &brand.CopyrightName, &brand.BackgroundStyle, &brand.LoginLayout,
+		&brand.ShowCopyright, &brand.CopyrightName, &brand.BackgroundStyle,
 		&brand.BackgroundObjectKey, &brand.BackgroundAssetID, &brand.BackgroundContentType,
 		&brand.BackgroundSHA256, &brand.BackgroundSize,
 		&brand.LogoAssetID, &brand.LogoSHA256,

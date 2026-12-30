@@ -8,7 +8,6 @@ declare module 'axios' {
   }
 }
 import { getAPIBaseURL } from './url'
-import { optimizeEnterpriseLogo } from '@/features/enterprise/optimizeLogo'
 import type {
   EmployeeCreateInput,
   EmployeeUpdateInput,
@@ -160,6 +159,7 @@ enterpriseClient.interceptors.response.use(
       code: data?.code,
       reason: data?.reason,
       message: data?.message || error.message,
+      metadata: isRecord(data?.metadata) ? data.metadata : undefined,
     })
   },
 )
@@ -361,7 +361,6 @@ export const enterpriseAPI = {
   listSessions: (options?: EnterpriseReadOptions) => data<EnterpriseSession[]>(enterpriseClient.get('/enterprise/sessions', suppressUnavailable(options))),
   revokeSession: (id: string) => data<{ success: boolean }>(enterpriseClient.delete(`/enterprise/sessions/${id}`)),
   revokeAllSessions: () => data<{ success: boolean }>(enterpriseClient.delete('/enterprise/sessions')),
-  getGuideAPIEndpoint: () => data<{ base_url: string }>(enterpriseClient.get('/enterprise/guide/api-endpoint')),
   getCurrentKey: (options?: EnterpriseReadOptions) => data<EnterpriseEmployeeKey | null>(enterpriseClient.get('/enterprise/keys/current', suppressUnavailable(options))),
   getEmployeeHome: (options?: EnterpriseReadOptions) => data<EnterpriseEmployeeHome>(enterpriseClient.get('/enterprise/home', suppressUnavailable(options))),
   getEmployeeUsage: (options?: EnterpriseReadOptions) => data<EnterpriseEmployeeUsagePage>(enterpriseClient.get('/enterprise/usage/me', suppressUnavailable(options))),
@@ -405,8 +404,7 @@ export const enterpriseAPI = {
   terminateEmployee: (id: number) => data<{ success: boolean }>(enterpriseClient.delete(`/enterprise/admin/employees/${id}`)),
   getAdminBrand: (options?: EnterpriseReadOptions) => data<EnterpriseBrand>(enterpriseClient.get('/enterprise/admin/brand', suppressUnavailable(options))),
   updateBrand: (input: EnterpriseBrandUpdate) => data<EnterpriseBrand>(enterpriseClient.put('/enterprise/admin/brand', input)),
-  uploadBrandAsset: async (slot: EnterpriseBrandSlot, original: File) => {
-    const file = await optimizeEnterpriseLogo(slot, original)
+  uploadBrandAsset: async (slot: EnterpriseBrandSlot, file: File) => {
     const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
       const reader = new FileReader()
       reader.onload = () => resolve(reader.result as ArrayBuffer)

@@ -102,37 +102,6 @@ describe('EnterpriseBrandView', () => {
     wrapper.unmount()
   })
 
-  it('shows recommended pixel dimensions at the corresponding logo upload controls', async () => {
-    const wrapper = await mountBrandView()
-    await flushPromises()
-
-    const uploadHint = (slot: string) => wrapper.get(`label:has([data-testid="brand-upload-${slot}"])`).text()
-    expect(uploadHint('logo')).toContain('建议 160 × 160 像素，优先使用透明 PNG')
-    expect(uploadHint('logo')).toContain('JPG / PNG / WebP，建议不超过 2 MB')
-    wrapper.get('[data-testid="brand-more-assets"]').element.setAttribute('open', '')
-    expect(uploadHint('logo-dark')).toContain('建议 160 × 160 像素')
-    expect(uploadHint('compact-icon')).toContain('建议 128 × 128 像素')
-    expect(uploadHint('background')).not.toContain('像素')
-    wrapper.unmount()
-  })
-
-  it('persists the selected login layout with the existing brand and reads it back', async () => {
-    getAdminBrand.mockResolvedValueOnce({ ...defaultBrand, login_layout: 'stacked', logo_url: '/brand/tenant.png' })
-    updateBrand.mockResolvedValue({ ...defaultBrand, login_layout: 'split', logo_url: '/brand/tenant.png' })
-    const wrapper = await mountBrandView()
-    await flushPromises()
-    const layout = wrapper.get<HTMLSelectElement>('#enterprise-brand-login-layout')
-    expect(layout.element.value).toBe('stacked')
-    await layout.setValue('split')
-    expect(updateBrand).not.toHaveBeenCalled()
-    await wrapper.get('button.el-button--primary').trigger('click')
-    await flushPromises()
-    expect(updateBrand).toHaveBeenCalledWith(expect.objectContaining({ login_layout: 'split', background_url: defaultBrand.background_url }))
-    expect(layout.element.value).toBe('split')
-    expect(wrapper.get('[data-testid="brand-preview-logo"] img').attributes('src')).toBe('/brand/tenant.png')
-    wrapper.unmount()
-  })
-
   it('submits updated brand copy and copyright fields', async () => {
     const storedBrand = {
       ...defaultBrand,

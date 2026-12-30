@@ -30,21 +30,19 @@ const (
 	BrandPresetStatusActive   = "active"
 	BrandPresetStatusDisabled = "disabled"
 
-	publicBrandAssetBaseURL     = "/api/v1/enterprise/brand/assets/"
-	platformBrandAssetBaseURL   = "/api/v1/admin/enterprise-brand-presets/assets/"
-	defaultPainuoyunPresetCode  = "painuoyun_default"
-	token1024PresetCode         = "token1024_default"
-	defaultPainuoyunLogoStatic  = "/brand/painuoyun-logo-light.svg"
-	defaultPainuoyunDarkStatic  = "/brand/painuoyun-logo-dark.svg"
-	defaultPainuoyunIconStatic  = "/brand/painuoyun-icon.svg"
-	defaultPainuoyunEmptyStatic = "/brand/painuoyun-empty-state.svg"
-	defaultBrandCopyrightName   = "派诺云"
+	publicBrandAssetBaseURL      = "/api/v1/enterprise/brand/assets/"
+	platformBrandAssetBaseURL    = "/api/v1/admin/enterprise-brand-presets/assets/"
+	defaultPainuoyunPresetCode   = "painuoyun_default"
+	defaultPainuoyunLogoStatic   = "/brand/painuoyun-logo-light.svg"
+	defaultPainuoyunDarkStatic   = "/brand/painuoyun-logo-dark.svg"
+	defaultPainuoyunIconStatic   = "/brand/painuoyun-icon.svg"
+	defaultPainuoyunEmptyStatic  = "/brand/painuoyun-empty-state.svg"
+	defaultBrandCopyrightName    = "派诺云"
 )
 
 var (
-	presetCodePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-	token1024HostPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.token1024\.top$`)
-	errInvalidPreset     = infraerrors.BadRequest("INVALID_BRAND_PRESET", "enterprise brand preset is invalid")
+	presetCodePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	errInvalidPreset  = infraerrors.BadRequest("INVALID_BRAND_PRESET", "enterprise brand preset is invalid")
 )
 
 type BrandAssetSummary struct {
@@ -154,19 +152,18 @@ type EnterpriseBrandOverride struct {
 }
 
 type BrandUpdateInput struct {
-	EnterpriseName  string  `json:"enterprise_name"`
-	Title           string  `json:"title"`
-	Body            string  `json:"body"`
-	Slogan          string  `json:"slogan"`
-	ShowCopyright   *bool   `json:"show_copyright"`
-	CopyrightName   *string `json:"copyright_name"`
+	EnterpriseName string  `json:"enterprise_name"`
+	Title          string  `json:"title"`
+	Body           string  `json:"body"`
+	Slogan         string  `json:"slogan"`
+	ShowCopyright  *bool   `json:"show_copyright"`
+	CopyrightName  *string `json:"copyright_name"`
 	BackgroundStyle *string `json:"background_style"`
-	LoginLayout     *string `json:"login_layout"`
-	BackgroundURL   string  `json:"background_url"`
-	LogoURL         *string `json:"logo_url"`
-	LogoDarkURL     *string `json:"logo_dark_url"`
-	CompactIconURL  *string `json:"compact_icon_url"`
-	EmptyIllusURL   *string `json:"empty_illustration_url"`
+	BackgroundURL  string  `json:"background_url"`
+	LogoURL        *string `json:"logo_url"`
+	LogoDarkURL    *string `json:"logo_dark_url"`
+	CompactIconURL *string `json:"compact_icon_url"`
+	EmptyIllusURL  *string `json:"empty_illustration_url"`
 }
 
 func isValidBrandSlot(slot string) bool {
@@ -668,7 +665,7 @@ func (s *Service) UpdateBrandPreset(ctx context.Context, presetID string, raw Br
 		if existing.IsDefault && !*input.IsDefault {
 			return nil, errInvalidPreset
 		}
-		if *input.IsDefault && (existing.Status != BrandPresetStatusActive || existing.Code == token1024PresetCode) {
+		if *input.IsDefault && existing.Status != BrandPresetStatusActive {
 			return nil, errInvalidPreset
 		}
 		isDefault = *input.IsDefault
@@ -763,42 +760,44 @@ func (s *Service) SetBrandPresetStatus(ctx context.Context, presetID, status str
 	return &item, nil
 }
 
-func automaticBrandPresetCode(host string) string {
-	if host != "www.token1024.top" && host != "api.token1024.top" && token1024HostPattern.MatchString(host) {
-		return token1024PresetCode
-	}
-	return ""
-}
-
-func (s *Service) resolvePresetForCreateEnterprise(ctx context.Context, tx *sql.Tx, host, presetID string) (*BrandPreset, error) {
+func (s *Service) resolvePresetForCreateEnterprise(ctx context.Context, tx *sql.Tx, presetID string) (*BrandPreset, error) {
 	presetID = strings.TrimSpace(presetID)
-	presetCode := automaticBrandPresetCode(host)
-	const query = `
-		SELECT id::text, code, name, is_builtin, is_default, status,
-		       brand_name, title, body, slogan, show_copyright, copyright_name, background_style,
-		       COALESCE(logo_asset_id::text, ''), COALESCE(logo_dark_asset_id::text, ''),
-		       COALESCE(compact_icon_asset_id::text, ''), COALESCE(empty_illustration_asset_id::text, ''),
-		       COALESCE(background_asset_id::text, ''),
-		       logo_static_path, logo_dark_static_path, compact_icon_static_path,
-		       empty_illustration_static_path, background_static_path,
-		       created_at, updated_at
-		FROM enterprise_brand_presets`
 	var row *sql.Row
-	switch {
-	case presetID != "":
+	if presetID != "" {
 		if _, err := uuid.Parse(presetID); err != nil {
 			return nil, errInvalidPreset
 		}
-		row = tx.QueryRowContext(ctx, query+` WHERE id = $1`, presetID)
-	case presetCode != "":
-		row = tx.QueryRowContext(ctx, query+` WHERE code = $1`, presetCode)
-	default:
-		row = tx.QueryRowContext(ctx, query+` WHERE is_default = TRUE AND status = 'active' LIMIT 1`)
+		row = tx.QueryRowContext(ctx, `
+			SELECT id::text, code, name, is_builtin, is_default, status,
+			       brand_name, title, body, slogan, show_copyright, copyright_name, background_style,
+			       COALESCE(logo_asset_id::text, ''), COALESCE(logo_dark_asset_id::text, ''),
+			       COALESCE(compact_icon_asset_id::text, ''), COALESCE(empty_illustration_asset_id::text, ''),
+			       COALESCE(background_asset_id::text, ''),
+			       logo_static_path, logo_dark_static_path, compact_icon_static_path,
+			       empty_illustration_static_path, background_static_path,
+			       created_at, updated_at
+			FROM enterprise_brand_presets
+			WHERE id = $1
+		`, presetID)
+	} else {
+		row = tx.QueryRowContext(ctx, `
+			SELECT id::text, code, name, is_builtin, is_default, status,
+			       brand_name, title, body, slogan, show_copyright, copyright_name, background_style,
+			       COALESCE(logo_asset_id::text, ''), COALESCE(logo_dark_asset_id::text, ''),
+			       COALESCE(compact_icon_asset_id::text, ''), COALESCE(empty_illustration_asset_id::text, ''),
+			       COALESCE(background_asset_id::text, ''),
+			       logo_static_path, logo_dark_static_path, compact_icon_static_path,
+			       empty_illustration_static_path, background_static_path,
+			       created_at, updated_at
+			FROM enterprise_brand_presets
+			WHERE is_default = TRUE AND status = 'active'
+			LIMIT 1
+		`)
 	}
 	preset, err := scanBrandPreset(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			if presetID != "" || presetCode != "" {
+			if presetID != "" {
 				return nil, errInvalidPreset
 			}
 			// Fallback default if preset table was not seeded in a synthetic test.
@@ -818,7 +817,7 @@ func (s *Service) resolvePresetForCreateEnterprise(ctx context.Context, tx *sql.
 		}
 		return nil, err
 	}
-	if preset.Status != BrandPresetStatusActive || (preset.Code == token1024PresetCode && presetCode != token1024PresetCode) {
+	if preset.Status != BrandPresetStatusActive {
 		return nil, errInvalidPreset
 	}
 	return &preset, nil
@@ -964,14 +963,14 @@ func (s *Service) initializeEnterpriseBrandingTx(ctx context.Context, tx *sql.Tx
 			show_copyright, copyright_name, background_style,
 			logo_asset_id, logo_dark_asset_id, compact_icon_asset_id, empty_illustration_asset_id, background_asset_id,
 			logo_static_path, logo_dark_static_path, compact_icon_static_path, empty_illustration_static_path, background_static_path,
-			background_content_type, background_sha256, background_size_bytes, login_layout
+			background_content_type, background_sha256, background_size_bytes
 		) VALUES (
 			$1, $2, $3::jsonb,
 			$4, $5, $6, $7,
 			$8, $9, $10,
 			$11, $12, $13, $14, $15,
 			$16, $17, $18, $19, $20,
-			$21, $22, $23, 'split'
+			$21, $22, $23
 		)
 	`, enterpriseID, nullableUUIDParam(sourcePresetID), string(snapJSON),
 		snap.EnterpriseName, snap.Title, snap.Body, snap.Slogan,
@@ -1103,9 +1102,6 @@ func (s *Service) ReadBrandAsset(ctx context.Context, enterpriseID int64, slot s
 }
 
 func (s *Service) PutBrandFields(ctx context.Context, enterpriseID int64, input BrandUpdateInput) (*BrandInput, error) {
-	if input.LoginLayout != nil && *input.LoginLayout != "stacked" && *input.LoginLayout != "split" {
-		return nil, errInvalidBrand
-	}
 	current, err := s.GetBrand(ctx, enterpriseID)
 	if err != nil {
 		return nil, err
@@ -1157,8 +1153,8 @@ func (s *Service) PutBrandFields(ctx context.Context, enterpriseID int64, input 
 	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO enterprise_branding (enterprise_id, enterprise_name, title, body, slogan, show_copyright, copyright_name, background_style, login_layout)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text, 'stacked'))
+		INSERT INTO enterprise_branding (enterprise_id, enterprise_name, title, body, slogan, show_copyright, copyright_name, background_style)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (enterprise_id) DO UPDATE SET
 			enterprise_name = EXCLUDED.enterprise_name,
 			title = EXCLUDED.title,
@@ -1167,9 +1163,8 @@ func (s *Service) PutBrandFields(ctx context.Context, enterpriseID int64, input 
 			show_copyright = EXCLUDED.show_copyright,
 			copyright_name = EXCLUDED.copyright_name,
 			background_style = EXCLUDED.background_style,
-			login_layout = COALESCE($9::text, enterprise_branding.login_layout),
 			updated_at = NOW()
-	`, enterpriseID, enterpriseName, title, body, slogan, showCopyright, copyrightName, backgroundStyle, input.LoginLayout); err != nil {
+	`, enterpriseID, enterpriseName, title, body, slogan, showCopyright, copyrightName, backgroundStyle); err != nil {
 		return nil, err
 	}
 
@@ -1211,7 +1206,7 @@ func (s *Service) PutBrandFields(ctx context.Context, enterpriseID int64, input 
 
 	if err := writeAuditEvent(ctx, tx, enterpriseID, "brand.updated", "enterprise_branding", &enterpriseID, map[string]any{
 		"result": "success",
-		"fields": []string{"enterprise_name", "title", "body", "slogan", "show_copyright", "copyright_name", "background_style", "login_layout", "assets"},
+		"fields": []string{"enterprise_name", "title", "body", "slogan", "show_copyright", "copyright_name", "background_style", "assets"},
 	}); err != nil {
 		return nil, err
 	}

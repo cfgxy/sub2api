@@ -4,11 +4,12 @@ LDFLAGS ?= -s -w
 BUILD_SEQUENCE ?=
 
 build:
+	@test -f internal/web/dist/index.html || (echo 'frontend assets missing: run pnpm --dir ../frontend build first' >&2; exit 1)
 	@mkdir -p bin
 	@VERSION_VALUE=$$(python3 scripts/package-version.py $(if $(BUILD_SEQUENCE),--sequence $(BUILD_SEQUENCE)) --output bin/build-info.json) && \
 	COMMIT_VALUE=$$(python3 -c 'import json; print(json.load(open("bin/build-info.json"))["source_sha"])') && \
 	DATE_VALUE=$$(python3 -c 'import json; print(json.load(open("bin/build-info.json"))["built_at"])') && \
-	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS) -X main.Version=$$VERSION_VALUE -X main.Commit=$$COMMIT_VALUE -X main.Date=$$DATE_VALUE" -trimpath -o bin/server ./cmd/server
+	CGO_ENABLED=0 go build -tags embed -ldflags="$(LDFLAGS) -X main.Version=$$VERSION_VALUE -X main.Commit=$$COMMIT_VALUE -X main.Date=$$DATE_VALUE" -trimpath -o bin/server ./cmd/server
 
 generate:
 	go generate ./ent

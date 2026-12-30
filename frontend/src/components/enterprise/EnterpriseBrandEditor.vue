@@ -15,21 +15,6 @@
           />
         </el-form-item>
 
-        <el-form-item v-if="showLoginLayout" label="登录页布局" for="enterprise-brand-login-layout">
-          <select
-            id="enterprise-brand-login-layout"
-            class="input"
-            :value="modelValue.login_layout || 'stacked'"
-            :disabled="disabled"
-            aria-describedby="enterprise-brand-layout-help"
-            @change="patch({ login_layout: ($event.target as HTMLSelectElement).value === 'split' ? 'split' : 'stacked' })"
-          >
-            <option value="split">左右布局</option>
-            <option value="stacked">上下布局</option>
-          </select>
-          <p id="enterprise-brand-layout-help" class="text-xs text-gray-500">适用于登录、找回密码和重置密码页；手机端自动上下排列。</p>
-        </el-form-item>
-
         <el-form-item label="Logo">
           <div class="asset-row">
             <div class="asset-thumb" data-testid="brand-preview-logo">
@@ -46,7 +31,6 @@
                 @change="onFileSelect('logo', $event)"
               >
               <strong>{{ uploadingSlot === 'logo' ? '上传中…' : (modelValue.logo_url ? '替换 Logo' : '上传 Logo') }}</strong>
-              <span>建议 160 × 160 像素，优先使用透明 PNG；左右布局的 Logo 显示区约为 40 × 40 像素</span>
               <span>JPG / PNG / WebP，建议不超过 2 MB</span>
             </label>
           </div>
@@ -163,7 +147,7 @@
                     @change="onFileSelect('compact_icon', $event)"
                   >
                   <strong>{{ uploadingSlot === 'compact_icon' ? '上传中…' : '上传紧凑图标' }}</strong>
-                  <span>建议 128 × 128 像素，用于收起侧栏与浏览器标签图标</span>
+                  <span>用于收起侧栏与浏览器标签图标</span>
                 </label>
               </div>
               <el-button
@@ -194,7 +178,7 @@
                     @change="onFileSelect('logo_dark', $event)"
                   >
                   <strong>{{ uploadingSlot === 'logo_dark' ? '上传中…' : '上传深色 Logo' }}</strong>
-                  <span>建议 160 × 160 像素，深色模式下优先使用；左右布局的 Logo 显示区约为 40 × 40 像素</span>
+                  <span>深色模式下优先使用</span>
                 </label>
               </div>
               <el-button
@@ -292,7 +276,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { EnterpriseBrandSlot, EnterpriseLoginLayout } from '@/types/enterprise'
+import type { EnterpriseBrandSlot } from '@/types/enterprise'
 
 export interface BrandEditorModel {
   enterprise_name: string
@@ -302,7 +286,6 @@ export interface BrandEditorModel {
   show_copyright: boolean
   copyright_name: string
   background_style: string
-  login_layout?: EnterpriseLoginLayout
   logo_url: string
   logo_dark_url: string
   compact_icon_url: string
@@ -321,7 +304,6 @@ const props = withDefaults(
     uploadingSlot?: string
     validationError?: string
     showRestoreActions?: boolean
-    showLoginLayout?: boolean
   }>(),
   {
     formTitle: '品牌内容',

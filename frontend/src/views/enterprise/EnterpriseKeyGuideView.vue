@@ -62,9 +62,6 @@
         <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('enterprise.guide.baseUrl.title') }}</h2>
         <p v-if="!address" class="text-sm text-red-600 dark:text-red-400" role="alert" data-testid="guide-base-url-error">
           {{ t('enterprise.guide.baseUrl.loadError') }}
-          <button class="btn btn-secondary btn-sm ml-2" data-testid="guide-base-url-retry" @click="loadAddress">
-            {{ t('enterprise.common.retry') }}
-          </button>
         </p>
         <template v-else>
           <div v-for="row in addressRows" :key="row.id" class="flex flex-wrap items-center justify-between gap-3">
@@ -225,6 +222,8 @@ const appStore = useAppStore()
 const { copyToClipboard } = useClipboard()
 
 const exampleKinds: EnterpriseGuideExampleKind[] = ['curl', 'python', 'javascript']
+// 企业 API 与企业门户同源，确保不同租户使用其自身已验证的域名。
+const enterpriseAPIBaseURL = window.location.origin
 const errorItems = ['unauthorized', 'forbidden', 'rateLimited'] as const
 
 const key = ref<EnterpriseEmployeeKey | null>(null)
@@ -304,13 +303,7 @@ function importCcs() {
 }
 
 async function loadAddress() {
-  address.value = null
-  try {
-    const { base_url } = await enterpriseAPI.getGuideAPIEndpoint()
-    address.value = enterpriseImportBaseUrls(base_url)
-  } catch {
-    // Fail closed: never generate configuration or deep links for the portal host.
-  }
+  address.value = enterpriseImportBaseUrls(enterpriseAPIBaseURL)
 }
 
 async function loadModels() {
