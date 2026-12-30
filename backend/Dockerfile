@@ -14,9 +14,10 @@ RUN go mod download
 # 复制源代码
 COPY . .
 
-# 构建应用
-RUN VERSION_VALUE="$(./scripts/resolve-version.sh)" && \
-    go build -ldflags="-s -w -X main.Version=${VERSION_VALUE}" -o main ./cmd/server/
+# Build the binary with embedded frontend assets.
+RUN test -f internal/web/dist/index.html && \
+    VERSION_VALUE="$(./scripts/resolve-version.sh)" && \
+    CGO_ENABLED=0 go build -tags embed -ldflags="-s -w -X main.Version=${VERSION_VALUE}" -o main ./cmd/server/
 
 # 暴露端口
 EXPOSE 8080
