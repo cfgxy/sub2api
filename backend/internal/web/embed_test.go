@@ -373,7 +373,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 		req1 := httptest.NewRequest(http.MethodGet, "/", nil)
 		router.ServeHTTP(w1, req1)
 		require.Equal(t, http.StatusOK, w1.Code)
-		assert.Equal(t, "no-store", w1.Header().Get("Cache-Control"))
+		assertNoStoreHTMLHeaders(t, w1.Header())
 
 		etag := server.cache.Get().ETag
 		require.NotEmpty(t, etag)
@@ -384,7 +384,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 			req.Header.Set("If-None-Match", etag)
 			router.ServeHTTP(w, req)
 			require.Equal(t, http.StatusOK, w.Code)
-			assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			assertNoStoreHTMLHeaders(t, w.Header())
 			assert.Empty(t, w.Header().Get("ETag"))
 			responses = append(responses, w)
 		}
@@ -416,7 +416,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 
 		server.serveIndexHTML(c)
 
-		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		assertNoStoreHTMLHeaders(t, w.Header())
 	})
 
 	t.Run("fallback_on_settings_error", func(t *testing.T) {
@@ -440,7 +440,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 		// Fallback must still replace all inline-script nonce placeholders.
 		assert.Equal(t, http.StatusOK, w.Code)
 		assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
-		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		assertNoStoreHTMLHeaders(t, w.Header())
 		assert.Contains(t, w.Body.String(), `<script id="enterprise-branding" nonce="nonce123">`)
 		assert.NotContains(t, w.Body.String(), NonceHTMLPlaceholder)
 	})
