@@ -329,11 +329,11 @@ type EmployeeUsageSummary struct {
 }
 
 type EmployeeUsageRecord struct {
-	RequestAt    time.Time `json:"request_at"`
-	WindowAnchor time.Time `json:"window_anchor"`
-	APIKeyMasked string    `json:"api_key_masked"`
-	Generation   int64     `json:"generation"`
-	ActualCost   string    `json:"actual_cost"`
+	RequestAt    time.Time  `json:"request_at"`
+	WindowAnchor *time.Time `json:"window_anchor,omitempty"`
+	APIKeyMasked string     `json:"api_key_masked"`
+	Generation   int64      `json:"generation"`
+	ActualCost   string     `json:"actual_cost"`
 }
 
 // EmployeeUsageQuery bounds ListEmployeeUsage to a time window and a page;
@@ -2038,6 +2038,18 @@ func (s *Service) GetEmployeeUsage(ctx context.Context, enterpriseID, employeeID
 		return nil, err
 	}
 	if week == nil {
+		err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(l.actual_cost),0)::text, COUNT(l.id)
+		FROM enterprises e LEFT JOIN enterprise_usage_attributions a ON a.enterprise_id=e.id
+		 AND a.employee_id=$2 AND a.window_type='balance' AND a.classification='employee'
+		LEFT JOIN usage_logs l ON l.id=a.usage_log_id AND l.user_id=e.dedicated_upstream_user_id AND l.api_key_id=a.api_key_id
+		WHERE e.id=$1 AND e.billing_mode='balance' GROUP BY e.id`, enterpriseID, employeeID).Scan(&result.ActualCost, &result.Requests)
+		if errors.Is(err, sql.ErrNoRows) {
+			return result, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		result.WindowType, result.SourceStatus = "balance", "available"
 		return result, nil
 	}
 	result.SubscriptionID = &week.SubscriptionID
@@ -2087,10 +2099,13 @@ func (s *Service) ListEmployeeUsage(ctx context.Context, enterpriseID, employeeI
 			return nil, 0, err
 		}
 		if week == nil {
-			return []EmployeeUsageRecord{}, 0, nil
+			conditions[2] = "attribution.window_type = 'balance'"
+		} else {
+			add("attribution.subscription_id = $%d", week.SubscriptionID)
+			add("attribution.window_anchor = $%d", week.Anchor)
 		}
-		add("attribution.subscription_id = $%d", week.SubscriptionID)
-		add("attribution.window_anchor = $%d", week.Anchor)
+	} else {
+		conditions[2] = "attribution.window_type IN ('week','balance')"
 	}
 	where := strings.Join(conditions, " AND ")
 
@@ -2167,10 +2182,13 @@ func (s *Service) ListEmployeeUsageTrend(ctx context.Context, enterpriseID, empl
 			return nil, err
 		}
 		if week == nil {
-			return []EmployeeUsageTrendPoint{}, nil
+			conditions[2] = "attribution.window_type = 'balance'"
+		} else {
+			add("attribution.subscription_id = $%d", week.SubscriptionID)
+			add("attribution.window_anchor = $%d", week.Anchor)
 		}
-		add("attribution.subscription_id = $%d", week.SubscriptionID)
-		add("attribution.window_anchor = $%d", week.Anchor)
+	} else {
+		conditions[2] = "attribution.window_type IN ('week','balance')"
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DATE_TRUNC('day', attribution.request_at),

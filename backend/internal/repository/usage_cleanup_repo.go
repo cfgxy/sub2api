@@ -291,9 +291,7 @@ func (r *usageCleanupRepository) DeleteUsageLogsBatch(ctx context.Context, filte
 		return 0, fmt.Errorf("cleanup filters missing time range")
 	}
 	args = append(args, limit)
-	if db, ok := r.sql.(*sql.DB); ok {
-		return r.deleteUsageLogsBatchWithRollupInvalidation(ctx, db, whereClause, args)
-	}
+	// usage_logs 的行级触发器按被删记录的日期使分组日桶失效。
 	query := fmt.Sprintf(`
 			WITH target AS (
 				SELECT id

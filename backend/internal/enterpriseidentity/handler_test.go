@@ -274,6 +274,7 @@ func TestEmployeeHomeComposesPersonalPoolAndRecentTrendWithoutFabricatingData(t 
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectQuery(`SELECT enterprise_subscription\.id, upstream_subscription\.weekly_window_start`).WithArgs(int64(11)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "weekly_window_start"}))
+	mock.ExpectQuery(`SELECT COALESCE\(SUM\(l.actual_cost\).*e.billing_mode='balance'`).WithArgs(int64(11), int64(22)).WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(`SELECT CASE WHEN enterprise_subscription\.id IS NOT NULL`).WithArgs(int64(11)).
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(`SELECT DATE_TRUNC\('day', attribution\.request_at\)`).
