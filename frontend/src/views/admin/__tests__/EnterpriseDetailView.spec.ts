@@ -46,6 +46,14 @@ describe('EnterpriseDetailView 信息结构补齐', () => {
     enterpriseTestLocale.value = 'zh'
   })
 
+  it.each([['12.34567890', '$12.34567890'], ['0', '$0'], [undefined, '—']])('充值型概览展示余额 %s', async (remaining_balance, expected) => {
+    get.mockResolvedValueOnce({ id: 7, name: 'Demo', billing_mode: 'balance', remaining_balance, subscriptions: [], status: 'active' })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="enterprise-detail-balance"] dd').text()).toBe(expected)
+    expect(wrapper.find('[data-testid="enterprise-detail-refresh-subscriptions"]').exists()).toBe(false)
+  })
+
   it('概览与访问与账号分两个 Tab 展示，管理员邮箱只在访问与账号 Tab 中出现', async () => {
     get.mockResolvedValueOnce({
       id: 7,
