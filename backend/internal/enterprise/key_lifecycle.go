@@ -255,6 +255,7 @@ func (r *Repository) mutateEmployeeKey(ctx context.Context, operation string, pa
 	defer func() { _ = tx.Rollback() }()
 
 	var dedicatedUserID int64
+	var billingMode string
 	if err = tx.QueryRowContext(ctx, `
 		SELECT id FROM enterprise_employees
 		WHERE enterprise_id = $1 AND id = $2 AND status = 'active'
@@ -265,9 +266,9 @@ func (r *Repository) mutateEmployeeKey(ctx context.Context, operation string, pa
 		return nil, err
 	}
 	if err = tx.QueryRowContext(ctx, `
-		SELECT dedicated_upstream_user_id FROM enterprises
+		SELECT dedicated_upstream_user_id, billing_mode FROM enterprises
 		WHERE id = $1 AND status = 'active'
-		FOR UPDATE`, params.EnterpriseID).Scan(&dedicatedUserID); err != nil {
+		FOR UPDATE`, params.EnterpriseID).Scan(&dedicatedUserID, &billingMode); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrEmployeeKeyNotFound
 		}
@@ -354,14 +355,22 @@ func (r *Repository) mutateEmployeeKey(ctx context.Context, operation string, pa
 	switch operation {
 	case keyOperationCreate:
 		if previous.ID == 0 {
-			result, err = insertFirstEmployeeKey(ctx, tx, params, dedicatedUserID)
+			if billingMode == "balance" {
+				result, err = insertFirstBalanceEmployeeKey(ctx, tx, params, dedicatedUserID)
+			} else {
+				result, err = insertFirstEmployeeKey(ctx, tx, params, dedicatedUserID)
+			}
 			break
 		}
 		boundary, boundaryErr := employeeKeyBoundary(ctx, tx)
 		if boundaryErr != nil {
 			return nil, boundaryErr
 		}
-		result, err = insertSuccessorEmployeeKey(ctx, tx, params, dedicatedUserID, previous, boundary)
+		if billingMode == "balance" {
+			result, err = insertSuccessorBalanceEmployeeKey(ctx, tx, params, dedicatedUserID, previous, boundary)
+		} else {
+			result, err = insertSuccessorEmployeeKey(ctx, tx, params, dedicatedUserID, previous, boundary)
+		}
 	case keyOperationDisable:
 		boundary, boundaryErr := employeeKeyBoundary(ctx, tx)
 		if boundaryErr != nil {
@@ -541,16 +550,19 @@ func loadEmployeeKeyByID(ctx context.Context, queryer queryRower, enterpriseID, 
 
 func scanEmployeeKey(row *sql.Row) (employeeKeyRow, error) {
 	var result employeeKeyRow
+	var subscriptionID sql.NullInt64
 	var groupID sql.NullInt64
 	var expiresAt, window5h, window1d, window7d sql.NullTime
-	err := row.Scan(&result.ID, &result.Plaintext, &result.Name, &result.Status,
+	if err := row.Scan(&result.ID, &result.Plaintext, &result.Name, &result.Status,
 		&result.Quota, &result.QuotaUsed, &groupID, &expiresAt,
 		&result.RateLimit5h, &result.RateLimit1d, &result.RateLimit7d,
 		&result.Usage5h, &result.Usage1d, &result.Usage7d,
 		&window5h, &window1d, &window7d,
-		&result.CreatedAt, &result.UpdatedAt, &result.SubscriptionID, &result.UpstreamGroupID, &result.Generation, &result.AssignmentID)
-	if err != nil {
+		&result.CreatedAt, &result.UpdatedAt, &subscriptionID, &result.UpstreamGroupID, &result.Generation, &result.AssignmentID); err != nil {
 		return result, err
+	}
+	if subscriptionID.Valid {
+		result.SubscriptionID = subscriptionID.Int64
 	}
 	result.GroupID = nullInt64Pointer(groupID)
 	result.ExpiresAt = nullTimePointer(expiresAt)
@@ -579,6 +591,50 @@ func normalizeEmployeeKeyWindow(usage float64, start *time.Time, duration time.D
 	}
 	reset := start.Add(duration)
 	return usage, start, &reset
+}
+
+func insertFirstBalanceEmployeeKey(ctx context.Context, tx *sql.Tx, params EmployeeKeyMutationParams, dedicatedUserID int64) (employeeKeyRow, error) {
+	var groupID int64
+	if err := tx.QueryRowContext(ctx, `
+		SELECT group_record.id
+		FROM user_allowed_groups AS allowed
+		JOIN groups AS group_record ON group_record.id = allowed.group_id
+		WHERE allowed.user_id = $1 AND group_record.status = 'active'
+		ORDER BY group_record.id LIMIT 1`, dedicatedUserID).Scan(&groupID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return employeeKeyRow{}, ErrEmployeeKeyUnavailable
+		}
+		return employeeKeyRow{}, err
+	}
+	var keyID int64
+	if err := tx.QueryRowContext(ctx, `
+		INSERT INTO api_keys (user_id, key, name, group_id, status)
+		VALUES ($1, $2, 'Enterprise employee key', $3, 'active') RETURNING id`, dedicatedUserID, params.Plaintext, groupID).Scan(&keyID); err != nil {
+		return employeeKeyRow{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO enterprise_key_assignments (enterprise_id, employee_id, api_key_id, upstream_group_id, generation, status, actor_ref)
+		VALUES ($1, $2, $3, $4, COALESCE((SELECT MAX(generation) + 1 FROM enterprise_key_assignments WHERE employee_id = $2), 1), 'active', $5)`, params.EnterpriseID, params.EmployeeID, keyID, groupID, params.ActorRef); err != nil {
+		return employeeKeyRow{}, err
+	}
+	return loadEmployeeKeyByID(ctx, tx, params.EnterpriseID, params.EmployeeID, keyID)
+}
+
+func insertSuccessorBalanceEmployeeKey(ctx context.Context, tx *sql.Tx, params EmployeeKeyMutationParams, dedicatedUserID int64, previous employeeKeyRow, boundary time.Time) (employeeKeyRow, error) {
+	var keyID int64
+	if err := tx.QueryRowContext(ctx, `
+		INSERT INTO api_keys (user_id, key, name, group_id, status, ip_whitelist, ip_blacklist, quota, quota_used, rate_limit_5h, rate_limit_1d, rate_limit_7d, usage_5h, usage_1d, usage_7d, window_5h_start, window_1d_start, window_7d_start)
+		SELECT $1, $2, source.name, source.group_id, 'active', source.ip_whitelist, source.ip_blacklist, 0, 0, source.rate_limit_5h, source.rate_limit_1d, source.rate_limit_7d, 0, 0, 0, NULL, NULL, NULL
+		FROM api_keys AS source WHERE source.id = $3 RETURNING id`, dedicatedUserID, params.Plaintext, previous.ID).Scan(&keyID); err != nil {
+		return employeeKeyRow{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO enterprise_key_assignments (enterprise_id, employee_id, api_key_id, upstream_group_id, generation, status, assigned_at, actor_ref, created_at, updated_at)
+		SELECT $1, $2, $3, source.upstream_group_id, source.generation + 1, 'active', $5, $4, $5, $5
+		FROM enterprise_key_assignments AS source WHERE source.id = $6 AND source.enterprise_id = $1 AND source.employee_id = $2`, params.EnterpriseID, params.EmployeeID, keyID, params.ActorRef, boundary, previous.AssignmentID); err != nil {
+		return employeeKeyRow{}, err
+	}
+	return loadEmployeeKeyByID(ctx, tx, params.EnterpriseID, params.EmployeeID, keyID)
 }
 
 func insertFirstEmployeeKey(ctx context.Context, tx *sql.Tx, params EmployeeKeyMutationParams, dedicatedUserID int64) (employeeKeyRow, error) {

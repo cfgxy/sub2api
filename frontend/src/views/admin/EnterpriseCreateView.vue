@@ -120,9 +120,16 @@
             >
               {{ errors.dedicated_upstream_user_id }}
             </p>
-            <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-800">
-              <p class="text-xs font-semibold text-gray-700 dark:text-dark-200">{{ t('admin.enterprise.create.sourceTitle') }}</p>
-              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.create.sourceDescription') }}</p>
+            <div data-testid="enterprise-create-billing-mode">
+              <Select
+                v-model="form.billing_mode"
+                :label="t('admin.enterprise.create.billingModeLabel')"
+                :options="[
+                  { value: 'subscription', label: t('admin.enterprise.create.billingModeSubscription') },
+                  { value: 'balance', label: t('admin.enterprise.create.billingModeBalance') },
+                ]"
+              />
+              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.create.billingModeDescription') }}</p>
             </div>
           </section>
 
@@ -262,8 +269,8 @@ const presetOptions = computed<SelectOption[]>(() =>
   })),
 )
 let searchSequence = 0
-const form = reactive<{ name: string; portal_host: string; dedicated_upstream_user_id: number | ''; seat_count: number; reason: string }>({ name: '', portal_host: '', dedicated_upstream_user_id: '', seat_count: 1, reason: '' })
-const errors = reactive({ name: '', portal_host: '', dedicated_upstream_user_id: '', seat_count: '', reason: '' })
+const form = reactive<{ name: string; portal_host: string; dedicated_upstream_user_id: number | ''; billing_mode: 'subscription' | 'balance'; seat_count: number; reason: string }>({ name: '', portal_host: '', dedicated_upstream_user_id: '', billing_mode: 'subscription', seat_count: 1, reason: '' })
+const errors = reactive({ name: '', portal_host: '', dedicated_upstream_user_id: '', billing_mode: '', seat_count: '', reason: '' })
 const userOptions = computed(() => candidates.value.filter((user) => Number.isInteger(user.id) && user.id > 0).map((user) => ({ user, reason: ineligibleReason(user) })))
 const accountOptions = computed<SelectOption[]>(() => userOptions.value.map((option) => ({
   value: option.user.id,
@@ -387,6 +394,7 @@ function ineligibleReason(user: AdminUser): string {
   if (!enterprisesLoaded.value) return t('admin.enterprise.create.loadingAccount')
   if (user.status !== 'active') return t('admin.enterprise.create.disabledAccount')
   if (existingEnterprises.value.some((item) => item.dedicated_upstream_user_id === user.id)) return t('admin.enterprise.create.linkedAccount')
+  if (form.billing_mode === 'balance') return ''
   const now = Date.now()
   if (!user.subscriptions?.some((item) => item.status === 'active'
     && Date.parse(item.starts_at) <= now && Date.parse(item.expires_at || '') > now
@@ -424,6 +432,7 @@ function validate() {
     ? t('admin.enterprise.create.hostRequired')
     : /^[a-z0-9.-]+$/.test(form.portal_host.trim()) ? '' : t('admin.enterprise.create.hostInvalid')
   errors.dedicated_upstream_user_id = Number(form.dedicated_upstream_user_id) >= 1 ? '' : t('admin.enterprise.create.accountRequired')
+  errors.billing_mode = form.billing_mode === 'subscription' || form.billing_mode === 'balance' ? '' : t('admin.enterprise.create.billingModeRequired')
   errors.seat_count = Number.isInteger(form.seat_count) && form.seat_count >= 1 && form.seat_count <= 10000 ? '' : t('admin.enterprise.create.seatsInvalid')
   errors.reason = form.reason.trim() ? '' : t('admin.enterprise.create.reasonRequired')
   return !Object.values(errors).some(Boolean)
