@@ -12,6 +12,7 @@ export interface PlatformEnterprise {
   name: string
   portal_host: string
   dedicated_upstream_user_id: number
+  billing_mode: 'subscription' | 'balance'
   status: 'active' | 'disabled'
   created_at: string
   admin_email: string
@@ -61,6 +62,7 @@ export const enterprisePlatformAPI = {
     name: string
     portal_host: string
     dedicated_upstream_user_id: number
+    billing_mode?: 'subscription' | 'balance'
     seat_count: number
     reason: string
     brand_preset_id?: string

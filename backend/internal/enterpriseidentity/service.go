@@ -62,27 +62,28 @@ const (
 )
 
 var (
-	errInvalidCredentials         = infraerrors.Unauthorized("INVALID_CREDENTIALS", "invalid email or password")
-	errInvalidToken               = infraerrors.Unauthorized("INVALID_ENTERPRISE_TOKEN", "invalid enterprise token")
-	errEnterpriseInactive         = infraerrors.Unauthorized("ENTERPRISE_DISABLED", "enterprise workspace is not active")
-	errPrincipalInactive          = infraerrors.Unauthorized("ENTERPRISE_PRINCIPAL_INACTIVE", "enterprise identity is not active")
-	errInactive                   = errPrincipalInactive
-	errWrongHost                  = infraerrors.Unauthorized("ENTERPRISE_HOST_MISMATCH", "enterprise token is not valid for this host")
-	errPasswordExpired            = infraerrors.Forbidden("INITIAL_PASSWORD_EXPIRED", "initial password has expired")
-	errForceChange                = infraerrors.Forbidden("PASSWORD_CHANGE_REQUIRED", "password must be changed before continuing")
-	errResetInvalid               = infraerrors.BadRequest("PASSWORD_RESET_INVALID", "password reset token is invalid or expired")
-	errDedicatedUserUnavailable   = infraerrors.BadRequest("DEDICATED_UPSTREAM_USER_UNAVAILABLE", "dedicated upstream user is not active")
-	errSubscriptionUnavailable    = infraerrors.BadRequest("ENTERPRISE_SUBSCRIPTION_UNAVAILABLE", "dedicated upstream user has no active subscription")
-	errNotFound                   = infraerrors.NotFound("ENTERPRISE_OBJECT_NOT_FOUND", "enterprise object not found")
-	errEmployeeDepartmentInvalid  = infraerrors.BadRequest("ENTERPRISE_EMPLOYEE_DEPARTMENT_INVALID", "selected department is invalid")
-	errEmployeeSeatLimit          = infraerrors.Conflict("ENTERPRISE_EMPLOYEE_SEAT_LIMIT_REACHED", "enterprise employee seats are full; disable or terminate an active employee, or increase seats")
-	errConflict                   = infraerrors.Conflict("ENTERPRISE_CONFLICT", "enterprise object conflicts with an existing record")
-	errInvalidBrand               = infraerrors.BadRequest("INVALID_ENTERPRISE_BRAND", "enterprise brand content is invalid")
-	errBrandStorageFailed         = infraerrors.ServiceUnavailable("BRAND_STORAGE_FAILED", "enterprise brand storage is unavailable")
-	errEmployeeVersionConflict    = infraerrors.Conflict("EMPLOYEE_VERSION_CONFLICT", "employee was modified by another admin; reload and retry")
-	errInvalidEnterpriseInput     = infraerrors.BadRequest("INVALID_ENTERPRISE", "enterprise id and reason are required")
-	errInvalidEnterpriseHost      = infraerrors.BadRequest("INVALID_ENTERPRISE", "enterprise portal host is invalid")
-	errInvalidEnterpriseSeatCount = infraerrors.BadRequest("INVALID_ENTERPRISE_SEAT_COUNT", "enterprise seat count must be between 1 and 10000")
+	errInvalidCredentials           = infraerrors.Unauthorized("INVALID_CREDENTIALS", "invalid email or password")
+	errInvalidToken                 = infraerrors.Unauthorized("INVALID_ENTERPRISE_TOKEN", "invalid enterprise token")
+	errEnterpriseInactive           = infraerrors.Unauthorized("ENTERPRISE_DISABLED", "enterprise workspace is not active")
+	errPrincipalInactive            = infraerrors.Unauthorized("ENTERPRISE_PRINCIPAL_INACTIVE", "enterprise identity is not active")
+	errInactive                     = errPrincipalInactive
+	errWrongHost                    = infraerrors.Unauthorized("ENTERPRISE_HOST_MISMATCH", "enterprise token is not valid for this host")
+	errPasswordExpired              = infraerrors.Forbidden("INITIAL_PASSWORD_EXPIRED", "initial password has expired")
+	errForceChange                  = infraerrors.Forbidden("PASSWORD_CHANGE_REQUIRED", "password must be changed before continuing")
+	errResetInvalid                 = infraerrors.BadRequest("PASSWORD_RESET_INVALID", "password reset token is invalid or expired")
+	errDedicatedUserUnavailable     = infraerrors.BadRequest("DEDICATED_UPSTREAM_USER_UNAVAILABLE", "dedicated upstream user is not active")
+	errSubscriptionUnavailable      = infraerrors.BadRequest("ENTERPRISE_SUBSCRIPTION_UNAVAILABLE", "dedicated upstream user has no active subscription")
+	errNotFound                     = infraerrors.NotFound("ENTERPRISE_OBJECT_NOT_FOUND", "enterprise object not found")
+	errEmployeeDepartmentInvalid    = infraerrors.BadRequest("ENTERPRISE_EMPLOYEE_DEPARTMENT_INVALID", "selected department is invalid")
+	errEmployeeSeatLimit            = infraerrors.Conflict("ENTERPRISE_EMPLOYEE_SEAT_LIMIT_REACHED", "enterprise employee seats are full; disable or terminate an active employee, or increase seats")
+	errConflict                     = infraerrors.Conflict("ENTERPRISE_CONFLICT", "enterprise object conflicts with an existing record")
+	errInvalidBrand                 = infraerrors.BadRequest("INVALID_ENTERPRISE_BRAND", "enterprise brand content is invalid")
+	errBrandStorageFailed           = infraerrors.ServiceUnavailable("BRAND_STORAGE_FAILED", "enterprise brand storage is unavailable")
+	errEmployeeVersionConflict      = infraerrors.Conflict("EMPLOYEE_VERSION_CONFLICT", "employee was modified by another admin; reload and retry")
+	errInvalidEnterpriseInput       = infraerrors.BadRequest("INVALID_ENTERPRISE", "enterprise id and reason are required")
+	errInvalidEnterpriseHost        = infraerrors.BadRequest("INVALID_ENTERPRISE", "enterprise portal host is invalid")
+	errInvalidEnterpriseSeatCount   = infraerrors.BadRequest("INVALID_ENTERPRISE_SEAT_COUNT", "enterprise seat count must be between 1 and 10000")
+	errInvalidEnterpriseBillingMode = infraerrors.BadRequest("INVALID_ENTERPRISE_BILLING_MODE", "enterprise billing mode must be subscription or balance")
 )
 
 type PasswordResetMailer interface {
@@ -189,6 +190,7 @@ type Enterprise struct {
 	Host        string
 	AdminUserID int64
 	Status      string
+	BillingMode string
 }
 
 type PlatformEnterprise struct {
@@ -196,6 +198,7 @@ type PlatformEnterprise struct {
 	Name                  string                 `json:"name"`
 	Host                  string                 `json:"portal_host"`
 	DedicatedUpstreamUser int64                  `json:"dedicated_upstream_user_id"`
+	BillingMode           string                 `json:"billing_mode"`
 	Status                string                 `json:"status"`
 	CreatedAt             time.Time              `json:"created_at"`
 	AdminEmail            string                 `json:"admin_email"`
@@ -230,6 +233,7 @@ type CreateEnterpriseInput struct {
 	Name                  string
 	Host                  string
 	DedicatedUpstreamUser int64
+	BillingMode           string
 	SeatCount             int
 	Reason                string
 	BrandPresetID         string
@@ -342,37 +346,37 @@ type EmployeeUsageQuery struct {
 }
 
 type BrandInput struct {
-	EnterpriseName         string         `json:"enterprise_name"`
-	Title                  string         `json:"title"`
-	Body                   string         `json:"body"`
-	Slogan                 string         `json:"slogan"`
-	ShowCopyright          bool           `json:"show_copyright"`
-	CopyrightName          string         `json:"copyright_name"`
-	BackgroundStyle        string         `json:"background_style"`
-	BackgroundObjectKey    string         `json:"-"`
-	BackgroundAssetID      string         `json:"-"`
-	LogoAssetID            string         `json:"-"`
-	LogoDarkAssetID        string         `json:"-"`
-	CompactIconAssetID     string         `json:"-"`
-	EmptyIllusAssetID      string         `json:"-"`
-	LogoStaticPath         string         `json:"-"`
-	LogoDarkStaticPath     string         `json:"-"`
-	CompactIconStaticPath  string         `json:"-"`
-	EmptyIllusStaticPath   string         `json:"-"`
-	BackgroundStaticPath   string         `json:"-"`
-	LogoURL                string         `json:"logo_url"`
-	LogoDarkURL            string         `json:"logo_dark_url"`
-	CompactIconURL         string         `json:"compact_icon_url"`
-	EmptyIllustrationURL   string         `json:"empty_illustration_url"`
-	LogoSHA256             string         `json:"logo_sha256"`
-	LogoDarkSHA256         string         `json:"logo_dark_sha256"`
-	CompactIconSHA256      string         `json:"compact_icon_sha256"`
-	EmptyIllustrationSHA256 string        `json:"empty_illustration_sha256"`
-	BackgroundURL          string         `json:"background_url"`
-	BackgroundContentType  string         `json:"background_content_type"`
-	BackgroundSHA256       string         `json:"background_sha256"`
-	BackgroundSize         int64          `json:"background_size_bytes"`
-	Defaults               *BrandSnapshot `json:"defaults,omitempty"`
+	EnterpriseName          string         `json:"enterprise_name"`
+	Title                   string         `json:"title"`
+	Body                    string         `json:"body"`
+	Slogan                  string         `json:"slogan"`
+	ShowCopyright           bool           `json:"show_copyright"`
+	CopyrightName           string         `json:"copyright_name"`
+	BackgroundStyle         string         `json:"background_style"`
+	BackgroundObjectKey     string         `json:"-"`
+	BackgroundAssetID       string         `json:"-"`
+	LogoAssetID             string         `json:"-"`
+	LogoDarkAssetID         string         `json:"-"`
+	CompactIconAssetID      string         `json:"-"`
+	EmptyIllusAssetID       string         `json:"-"`
+	LogoStaticPath          string         `json:"-"`
+	LogoDarkStaticPath      string         `json:"-"`
+	CompactIconStaticPath   string         `json:"-"`
+	EmptyIllusStaticPath    string         `json:"-"`
+	BackgroundStaticPath    string         `json:"-"`
+	LogoURL                 string         `json:"logo_url"`
+	LogoDarkURL             string         `json:"logo_dark_url"`
+	CompactIconURL          string         `json:"compact_icon_url"`
+	EmptyIllustrationURL    string         `json:"empty_illustration_url"`
+	LogoSHA256              string         `json:"logo_sha256"`
+	LogoDarkSHA256          string         `json:"logo_dark_sha256"`
+	CompactIconSHA256       string         `json:"compact_icon_sha256"`
+	EmptyIllustrationSHA256 string         `json:"empty_illustration_sha256"`
+	BackgroundURL           string         `json:"background_url"`
+	BackgroundContentType   string         `json:"background_content_type"`
+	BackgroundSHA256        string         `json:"background_sha256"`
+	BackgroundSize          int64          `json:"background_size_bytes"`
+	Defaults                *BrandSnapshot `json:"defaults,omitempty"`
 }
 
 func NewService(db *sql.DB, cfg *config.Config, mailer *platformservice.EmailService, imageStorageSettings *platformservice.ImageStorageSettingService, authCacheInvalidator APIKeyAuthCacheInvalidator) *Service {
@@ -438,11 +442,17 @@ func (s *Service) CreateEnterprise(ctx context.Context, input CreateEnterpriseIn
 	input.Name = strings.TrimSpace(input.Name)
 	input.Host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(input.Host)), ".")
 	input.Reason = strings.TrimSpace(input.Reason)
+	if input.BillingMode == "" {
+		input.BillingMode = "subscription"
+	}
 	if input.SeatCount == 0 {
 		input.SeatCount = defaultEnterpriseSeatCount
 	}
 	if input.Name == "" || len(input.Name) > 255 || input.Host == "" || strings.ContainsAny(input.Host, "/: ") || input.DedicatedUpstreamUser <= 0 || input.Reason == "" {
 		return nil, infraerrors.BadRequest("INVALID_ENTERPRISE", "enterprise name, host, upstream user and reason are required")
+	}
+	if input.BillingMode != "subscription" && input.BillingMode != "balance" {
+		return nil, errInvalidEnterpriseBillingMode
 	}
 	if input.SeatCount < minEnterpriseSeatCount || input.SeatCount > maxEnterpriseSeatCount {
 		return nil, errInvalidEnterpriseSeatCount
@@ -465,6 +475,20 @@ func (s *Service) CreateEnterprise(ctx context.Context, input CreateEnterpriseIn
 	if upstreamStatus != "active" {
 		return nil, errDedicatedUserUnavailable
 	}
+	if input.BillingMode == "balance" {
+		var eligible bool
+		err = tx.QueryRowContext(ctx, `SELECT NOT EXISTS (
+			SELECT 1 FROM user_subscriptions WHERE user_id = $1 AND deleted_at IS NULL
+			AND status = 'active' AND expires_at > NOW()) AND EXISTS (
+			SELECT 1 FROM user_allowed_groups a JOIN groups g ON g.id = a.group_id
+			WHERE a.user_id = $1 AND g.status = 'active' AND g.deleted_at IS NULL AND g.subscription_type = 'standard')`, input.DedicatedUpstreamUser).Scan(&eligible)
+		if err != nil {
+			return nil, err
+		}
+		if !eligible {
+			return nil, errInvalidEnterpriseInput
+		}
+	}
 	// SHAN-322 baseline A: activating the enterprise subscription happens inside this
 	// same transaction. The active row mirrors the upstream native subscription —
 	// observed_weekly_window_start copies the upstream weekly_window_start and amounts
@@ -475,49 +499,50 @@ func (s *Service) CreateEnterprise(ctx context.Context, input CreateEnterpriseIn
 	// 在同一事务内按与网关首次使用激活（ActivateWindows）一致的语义做条件锚点初始化。
 	var upstreamSubscriptionID int64
 	var upstreamAnchor sql.NullTime
-	if err = tx.QueryRowContext(ctx, `
-		SELECT subscription.id, subscription.weekly_window_start
-		FROM user_subscriptions AS subscription
-		JOIN groups AS group_record ON group_record.id = subscription.group_id
-		WHERE subscription.user_id = $1
-		  AND subscription.status = 'active'
-		  AND subscription.starts_at <= NOW()
-		  AND subscription.expires_at > NOW()
-		  AND subscription.deleted_at IS NULL
-		  AND group_record.status = 'active'
-		  AND COALESCE(group_record.weekly_limit_usd, 0) > 0
-		ORDER BY subscription.id
-		LIMIT 1
-	`, input.DedicatedUpstreamUser).Scan(&upstreamSubscriptionID, &upstreamAnchor); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, errSubscriptionUnavailable
+	if input.BillingMode == "subscription" {
+		if err = tx.QueryRowContext(ctx, `
+			SELECT subscription.id, subscription.weekly_window_start
+			FROM user_subscriptions AS subscription
+			JOIN groups AS group_record ON group_record.id = subscription.group_id
+			WHERE subscription.user_id = $1
+			  AND subscription.status = 'active'
+			  AND subscription.starts_at <= NOW()
+			  AND subscription.expires_at > NOW()
+			  AND subscription.deleted_at IS NULL
+			  AND group_record.status = 'active'
+			  AND COALESCE(group_record.weekly_limit_usd, 0) > 0
+			ORDER BY subscription.id
+			LIMIT 1
+		`, input.DedicatedUpstreamUser).Scan(&upstreamSubscriptionID, &upstreamAnchor); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, errSubscriptionUnavailable
+			}
+			return nil, err
 		}
-		return nil, err
 	}
 	var observedWindowStart time.Time
-	if !upstreamAnchor.Valid {
-		now := s.now()
-		// 仅当三个窗口锚点仍同为 NULL 时写入，零行命中说明已并发激活：回读既有值，不覆盖。
-		if err = tx.QueryRowContext(ctx, `
-			UPDATE user_subscriptions
-			SET daily_window_start = $2, weekly_window_start = $3, monthly_window_start = $3, updated_at = NOW()
-			WHERE id = $1
-			  AND daily_window_start IS NULL
-			  AND weekly_window_start IS NULL
-			  AND monthly_window_start IS NULL
-			RETURNING weekly_window_start
-		`, upstreamSubscriptionID, timezone.StartOfDay(now), now).Scan(&observedWindowStart); err != nil {
-			if !errors.Is(err, sql.ErrNoRows) {
-				return nil, err
-			}
+	if input.BillingMode == "subscription" {
+		if !upstreamAnchor.Valid {
+			now := s.now()
 			if err = tx.QueryRowContext(ctx, `
-				SELECT weekly_window_start FROM user_subscriptions WHERE id = $1
-			`, upstreamSubscriptionID).Scan(&observedWindowStart); err != nil {
-				return nil, err
+				UPDATE user_subscriptions
+				SET daily_window_start = $2, weekly_window_start = $3, monthly_window_start = $3, updated_at = NOW()
+				WHERE id = $1
+				  AND daily_window_start IS NULL
+				  AND weekly_window_start IS NULL
+				  AND monthly_window_start IS NULL
+				RETURNING weekly_window_start
+			`, upstreamSubscriptionID, timezone.StartOfDay(now), now).Scan(&observedWindowStart); err != nil {
+				if !errors.Is(err, sql.ErrNoRows) {
+					return nil, err
+				}
+				if err = tx.QueryRowContext(ctx, `SELECT weekly_window_start FROM user_subscriptions WHERE id = $1`, upstreamSubscriptionID).Scan(&observedWindowStart); err != nil {
+					return nil, err
+				}
 			}
+		} else {
+			observedWindowStart = upstreamAnchor.Time
 		}
-	} else {
-		observedWindowStart = upstreamAnchor.Time
 	}
 
 	preset, err := s.resolvePresetForCreateEnterprise(ctx, tx, input.BrandPresetID)
@@ -526,11 +551,20 @@ func (s *Service) CreateEnterprise(ctx context.Context, input CreateEnterpriseIn
 	}
 
 	result := new(PlatformEnterprise)
-	err = tx.QueryRowContext(ctx, `
-		INSERT INTO enterprises (name, dedicated_upstream_user_id, admin_user_id, portal_host, seat_count, status)
-		VALUES ($1, $2, $2, $3, $4, 'active')
-		RETURNING id, name, LOWER(BTRIM(portal_host)), dedicated_upstream_user_id, status, created_at`,
-		input.Name, input.DedicatedUpstreamUser, input.Host, input.SeatCount).Scan(&result.ID, &result.Name, &result.Host, &result.DedicatedUpstreamUser, &result.Status, &result.CreatedAt)
+	if input.BillingMode == "subscription" {
+		err = tx.QueryRowContext(ctx, `
+			INSERT INTO enterprises (name, dedicated_upstream_user_id, admin_user_id, portal_host, seat_count, status)
+			VALUES ($1, $2, $2, $3, $4, 'active')
+			RETURNING id, name, LOWER(BTRIM(portal_host)), dedicated_upstream_user_id, status, created_at`,
+			input.Name, input.DedicatedUpstreamUser, input.Host, input.SeatCount).Scan(&result.ID, &result.Name, &result.Host, &result.DedicatedUpstreamUser, &result.Status, &result.CreatedAt)
+		result.BillingMode = input.BillingMode
+	} else {
+		err = tx.QueryRowContext(ctx, `
+			INSERT INTO enterprises (name, dedicated_upstream_user_id, admin_user_id, portal_host, seat_count, billing_mode, status)
+			VALUES ($1, $2, $2, $3, $4, $5, 'active')
+			RETURNING id, name, LOWER(BTRIM(portal_host)), dedicated_upstream_user_id, billing_mode, status, created_at`,
+			input.Name, input.DedicatedUpstreamUser, input.Host, input.SeatCount, input.BillingMode).Scan(&result.ID, &result.Name, &result.Host, &result.DedicatedUpstreamUser, &result.BillingMode, &result.Status, &result.CreatedAt)
+	}
 	if err != nil {
 		return nil, errConflict
 	}
@@ -552,26 +586,28 @@ func (s *Service) CreateEnterprise(ctx context.Context, input CreateEnterpriseIn
 		return nil, err
 	}
 
-	var enterpriseSubscriptionID int64
-	if err = tx.QueryRowContext(ctx, `
-		INSERT INTO enterprise_subscriptions (
-			enterprise_id, upstream_user_subscription_id, status,
-			observed_weekly_window_start, activated_at, actor_ref
-		) VALUES ($1, $2, 'active', $3, NOW(), $4)
-		RETURNING id
-	`, result.ID, upstreamSubscriptionID, observedWindowStart, actor).Scan(&enterpriseSubscriptionID); err != nil {
-		return nil, err
-	}
-	activationPayload, marshalErr := json.Marshal(map[string]any{
-		"result":                   "success",
-		"subscription_id":          enterpriseSubscriptionID,
-		"upstream_subscription_id": upstreamSubscriptionID,
-	})
-	if marshalErr != nil {
-		return nil, marshalErr
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO enterprise_audit_events (enterprise_id, event_type, entity_type, entity_id, payload, actor_ref) VALUES ($1, 'subscription.activated', 'enterprise_subscription', $2, $3::jsonb, $4)`, result.ID, enterpriseSubscriptionID, activationPayload, actor); err != nil {
-		return nil, err
+	if input.BillingMode == "subscription" {
+		var enterpriseSubscriptionID int64
+		if err = tx.QueryRowContext(ctx, `
+			INSERT INTO enterprise_subscriptions (
+				enterprise_id, upstream_user_subscription_id, status,
+				observed_weekly_window_start, activated_at, actor_ref
+			) VALUES ($1, $2, 'active', $3, NOW(), $4)
+			RETURNING id
+		`, result.ID, upstreamSubscriptionID, observedWindowStart, actor).Scan(&enterpriseSubscriptionID); err != nil {
+			return nil, err
+		}
+		activationPayload, marshalErr := json.Marshal(map[string]any{
+			"result":                   "success",
+			"subscription_id":          enterpriseSubscriptionID,
+			"upstream_subscription_id": upstreamSubscriptionID,
+		})
+		if marshalErr != nil {
+			return nil, marshalErr
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO enterprise_audit_events (enterprise_id, event_type, entity_type, entity_id, payload, actor_ref) VALUES ($1, 'subscription.activated', 'enterprise_subscription', $2, $3::jsonb, $4)`, result.ID, enterpriseSubscriptionID, activationPayload, actor); err != nil {
+			return nil, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
@@ -615,7 +651,7 @@ func (s *Service) ListPlatformEnterprises(ctx context.Context, search, status st
 		conditions = append(conditions, fmt.Sprintf("status = $%d", len(args)))
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT e.id, e.name, LOWER(BTRIM(e.portal_host)), e.dedicated_upstream_user_id, e.status, e.created_at,
+		SELECT e.id, e.name, LOWER(BTRIM(e.portal_host)), e.dedicated_upstream_user_id, e.billing_mode, e.status, e.created_at,
 		       e.seat_count,
 		       COALESCE((SELECT email FROM users WHERE id = e.admin_user_id), ''),
 		       COALESCE((SELECT concurrency FROM users WHERE id = e.dedicated_upstream_user_id), 0),
@@ -639,7 +675,7 @@ func (s *Service) ListPlatformEnterprises(ctx context.Context, search, status st
 		var item PlatformEnterprise
 		var adminEmail string
 		var subscriptionsJSON []byte
-		if err := rows.Scan(&item.ID, &item.Name, &item.Host, &item.DedicatedUpstreamUser, &item.Status, &item.CreatedAt,
+		if err := rows.Scan(&item.ID, &item.Name, &item.Host, &item.DedicatedUpstreamUser, &item.BillingMode, &item.Status, &item.CreatedAt,
 			&item.SeatCount, &adminEmail, &item.DedicatedConcurrency, &item.EmployeeCount, &item.ActiveEmployeeCount, &item.ActiveSessionCount, &item.ActiveKeyCount, &subscriptionsJSON); err != nil {
 			return nil, err
 		}
@@ -660,7 +696,7 @@ func (s *Service) RefreshPlatformEnterpriseSubscriptionsForDedicatedUser(ctx con
 	err := s.db.QueryRowContext(ctx, `
 		SELECT id
 		FROM enterprises
-		WHERE dedicated_upstream_user_id = $1 AND status = 'active'
+		WHERE dedicated_upstream_user_id = $1 AND status = 'active' AND billing_mode = 'subscription'
 	`, dedicatedUpstreamUserID).Scan(&enterpriseID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -687,7 +723,7 @@ func (s *Service) RefreshPlatformEnterpriseSubscriptions(ctx context.Context, en
 	if err = tx.QueryRowContext(ctx, `
 		SELECT dedicated_upstream_user_id
 		FROM enterprises
-		WHERE id = $1
+		WHERE billing_mode = 'subscription' AND id = $1
 		FOR UPDATE
 	`, enterpriseID).Scan(&dedicatedUpstreamUserID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -835,7 +871,7 @@ func (s *Service) RefreshPlatformEnterpriseSubscriptions(ctx context.Context, en
 
 func (s *Service) GetPlatformEnterprise(ctx context.Context, id int64) (*PlatformEnterprise, error) {
 	var item PlatformEnterprise
-	err := s.db.QueryRowContext(ctx, `SELECT id, name, LOWER(BTRIM(portal_host)), dedicated_upstream_user_id, status, created_at, seat_count FROM enterprises WHERE id = $1`, id).Scan(&item.ID, &item.Name, &item.Host, &item.DedicatedUpstreamUser, &item.Status, &item.CreatedAt, &item.SeatCount)
+	err := s.db.QueryRowContext(ctx, `SELECT id, name, LOWER(BTRIM(portal_host)), dedicated_upstream_user_id, billing_mode, status, created_at, seat_count FROM enterprises WHERE id = $1`, id).Scan(&item.ID, &item.Name, &item.Host, &item.DedicatedUpstreamUser, &item.BillingMode, &item.Status, &item.CreatedAt, &item.SeatCount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNotFound
 	}

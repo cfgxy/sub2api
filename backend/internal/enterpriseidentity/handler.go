@@ -417,6 +417,7 @@ type platformEnterpriseRequest struct {
 	Name                  string                   `json:"name" binding:"required"`
 	Host                  string                   `json:"portal_host" binding:"required"`
 	DedicatedUpstreamUser int64                    `json:"dedicated_upstream_user_id" binding:"required"`
+	BillingMode           string                   `json:"billing_mode"`
 	SeatCount             int                      `json:"seat_count" binding:"required,min=1,max=10000"`
 	Reason                string                   `json:"reason" binding:"required"`
 	BrandPresetID         string                   `json:"brand_preset_id"`

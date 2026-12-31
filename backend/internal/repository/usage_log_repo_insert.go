@@ -456,6 +456,18 @@ func createEnterpriseUsageAttributions(ctx context.Context, sqlq sqlExecutor, lo
 	// 的纳秒位，落库读回后与内存值 Equal 恒不等，整笔用量会被回滚丢弃。本函数是归因行
 	// 唯一的写入+校验收口，在此把 RequestAt 收敛到存储精度，保证写入与比对基准同源。
 	snapshot.RequestAt = snapshot.RequestAt.UTC().Truncate(time.Microsecond)
+	if inserted && snapshot.SubscriptionID == 0 {
+		if _, err := sqlq.ExecContext(ctx, `
+			INSERT INTO enterprise_usage_attributions (
+				enterprise_id, subscription_id, employee_id, api_key_id, usage_log_id,
+				assignment_generation, window_type, window_anchor, request_at, classification
+			) VALUES ($1, NULL, $2, $3, $4, $5, 'balance', NULL, $6, $7)`,
+			snapshot.EnterpriseID, snapshot.EmployeeID, log.APIKeyID, log.ID,
+			snapshot.AssignmentGeneration, snapshot.RequestAt.UTC(), snapshot.Classification); err != nil {
+			return err
+		}
+		return validateEnterpriseUsageAttributions(ctx, sqlq, log)
+	}
 	windows := []struct {
 		windowType string
 		anchor     *time.Time
@@ -506,18 +518,28 @@ func validateEnterpriseUsageAttributions(ctx context.Context, sqlq sqlExecutor, 
 	defer func() { _ = rows.Close() }()
 	seen := 0
 	for rows.Next() {
-		var enterpriseID, subscriptionID, apiKeyID, generation int64
+		var enterpriseID, apiKeyID, generation int64
+		var subscriptionID sql.NullInt64
 		var employeeID sql.NullInt64
 		var windowType, classification string
-		var windowAnchor, requestAt time.Time
+		var windowAnchor sql.NullTime
+		var requestAt time.Time
 		if err := rows.Scan(&enterpriseID, &subscriptionID, &employeeID, &apiKeyID, &generation,
 			&windowType, &windowAnchor, &requestAt, &classification); err != nil {
 			return err
 		}
+		if snapshot.SubscriptionID == 0 {
+			if enterpriseID != snapshot.EnterpriseID || subscriptionID.Valid || windowType != "balance" || seen != 0 || apiKeyID != log.APIKeyID || generation != snapshot.AssignmentGeneration ||
+				classification != snapshot.Classification || windowAnchor.Valid || !requestAt.Equal(snapshot.RequestAt.UTC()) || !sameUsageAttributionEmployee(employeeID, snapshot.EmployeeID) {
+				return enterprise.ErrUsageAttributionMismatch
+			}
+			seen++
+			continue
+		}
 		anchor, ok := expected[windowType]
-		if !ok || enterpriseID != snapshot.EnterpriseID || subscriptionID != snapshot.SubscriptionID ||
+		if !ok || !windowAnchor.Valid || enterpriseID != snapshot.EnterpriseID || !subscriptionID.Valid || subscriptionID.Int64 != snapshot.SubscriptionID ||
 			apiKeyID != log.APIKeyID || generation != snapshot.AssignmentGeneration ||
-			classification != snapshot.Classification || !windowAnchor.Equal(anchor) ||
+			classification != snapshot.Classification || !windowAnchor.Time.Equal(anchor) ||
 			!requestAt.Equal(snapshot.RequestAt.UTC()) || !sameUsageAttributionEmployee(employeeID, snapshot.EmployeeID) {
 			return enterprise.ErrUsageAttributionMismatch
 		}

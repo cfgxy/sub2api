@@ -22,8 +22,8 @@ func TestGetPlatformEnterpriseIncludesSubscriptionAndImpactSummary(t *testing.T)
 	})
 	require.NoError(t, err)
 	mock.ExpectQuery(`SELECT id, name, LOWER.*FROM enterprises WHERE id = \$1`).WithArgs(int64(7)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "dedicated", "status", "created_at", "seat_count"}).
-			AddRow(int64(7), "Acme", "acme.example.com", int64(99), "active", createdAt, 5))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "dedicated", "billing_mode", "status", "created_at", "seat_count"}).
+			AddRow(int64(7), "Acme", "acme.example.com", int64(99), "subscription", "active", createdAt, 5))
 	mock.ExpectQuery(`(?s)SELECT COALESCE.*FROM enterprises AS e WHERE e.id = \$1`).WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"admin_email", "concurrency", "subscriptions"}).AddRow("admin@example.com", 5, subscriptions))
 	mock.ExpectQuery(`(?s)SELECT.*COUNT\(\*\).*enterprise_employees`).WithArgs(int64(7)).
@@ -52,16 +52,18 @@ func TestListPlatformEnterprisesIncludesSubscriptionsSameAsDetail(t *testing.T) 
 			"weekly_window_start": anchor, "starts_at": createdAt, "expires_at": anchor.AddDate(0, 0, 7)},
 	})
 	require.NoError(t, err)
-	columns := []string{"id", "name", "host", "dedicated", "status", "created_at", "seat_count", "admin_email", "concurrency", "employees", "active_employees", "sessions", "keys", "subscriptions"}
+	columns := []string{"id", "name", "host", "dedicated", "billing_mode", "status", "created_at", "seat_count", "admin_email", "concurrency", "employees", "active_employees", "sessions", "keys", "subscriptions"}
 	mock.ExpectQuery(`(?s)SELECT e\.id.*jsonb_agg.*es\.enterprise_id = e\.id.*FROM enterprises AS e`).
 		WillReturnRows(sqlmock.NewRows(columns).
-			AddRow(int64(7), "Acme", "acme.example.com", int64(99), "active", createdAt, 5, "admin@example.com", 5, int64(12), int64(10), int64(3), int64(8), subscriptions).
-			AddRow(int64(8), "Beta", "beta.example.com", int64(98), "active", createdAt, 1, "", 1, int64(0), int64(0), int64(0), int64(0), []byte("[]")))
+			AddRow(int64(7), "Acme", "acme.example.com", int64(99), "subscription", "active", createdAt, 5, "admin@example.com", 5, int64(12), int64(10), int64(3), int64(8), subscriptions).
+			AddRow(int64(8), "Beta", "beta.example.com", int64(98), "balance", "active", createdAt, 1, "", 1, int64(0), int64(0), int64(0), int64(0), []byte("[]")))
 
 	items, err := svc.ListPlatformEnterprises(context.Background(), "", "")
 
 	require.NoError(t, err)
 	require.Len(t, items, 2)
+	require.Equal(t, "subscription", items[0].BillingMode)
+	require.Equal(t, "balance", items[1].BillingMode)
 	require.Len(t, items[0].Subscriptions, 1)
 	require.Equal(t, int64(41), items[0].Subscriptions[0].ID)
 	require.Equal(t, "active", items[0].Subscriptions[0].Status)
@@ -75,7 +77,7 @@ func TestRefreshPlatformEnterpriseSubscriptionsLinksCurrentUpstreamSubscription(
 	svc, mock := newMockService(t)
 	anchor := time.Date(2026, 9, 26, 12, 30, 0, 0, time.UTC)
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT dedicated_upstream_user_id\s+FROM enterprises\s+WHERE id = \$1\s+FOR UPDATE`).
+	mock.ExpectQuery(`SELECT dedicated_upstream_user_id\s+FROM enterprises\s+WHERE billing_mode = 'subscription' AND id = \$1\s+FOR UPDATE`).
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"dedicated_upstream_user_id"}).AddRow(int64(99)))
 	mock.ExpectQuery(`SELECT id, upstream_user_subscription_id, observed_weekly_window_start\s+FROM enterprise_subscriptions\s+WHERE enterprise_id = \$1 AND status = 'active'\s+FOR UPDATE`).
@@ -105,7 +107,7 @@ func TestRefreshPlatformEnterpriseSubscriptionsEndsStaleRelationshipWhenNoCurren
 	svc, mock := newMockService(t)
 	anchor := time.Date(2026, 9, 26, 12, 30, 0, 0, time.UTC)
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT dedicated_upstream_user_id\s+FROM enterprises\s+WHERE id = \$1\s+FOR UPDATE`).
+	mock.ExpectQuery(`SELECT dedicated_upstream_user_id\s+FROM enterprises\s+WHERE billing_mode = 'subscription' AND id = \$1\s+FOR UPDATE`).
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"dedicated_upstream_user_id"}).AddRow(int64(99)))
 	mock.ExpectQuery(`SELECT id, upstream_user_subscription_id, observed_weekly_window_start\s+FROM enterprise_subscriptions\s+WHERE enterprise_id = \$1 AND status = 'active'\s+FOR UPDATE`).
