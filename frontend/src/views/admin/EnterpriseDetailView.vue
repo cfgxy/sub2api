@@ -10,6 +10,7 @@
         <div class="flex gap-3">
           <button
             class="btn btn-secondary btn-md"
+            v-if="item?.billing_mode !== 'balance'"
             :disabled="!item || syncingSubscriptions"
             data-testid="enterprise-detail-refresh-subscriptions"
             @click="refreshSubscriptions"
@@ -114,7 +115,8 @@
                 <div class="sm:col-span-2">
                   <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.common.subscriptions') }}</dt>
                   <dd class="mt-1 grid gap-1.5 text-sm font-medium text-gray-900 dark:text-white">
-                    <template v-if="item.subscriptions.length">
+                    <span v-if="item.billing_mode === 'balance'">{{ t('admin.enterprise.create.billingModeBalance') }}</span>
+                    <template v-else-if="item.subscriptions.length">
                       <span v-for="subscription in item.subscriptions" :key="subscription.id">{{ subscriptionLabel(subscription) }}</span>
                     </template>
                     <span v-else data-testid="enterprise-detail-no-subscriptions">{{ t('admin.enterprise.common.noActiveSubscriptions') }}</span>

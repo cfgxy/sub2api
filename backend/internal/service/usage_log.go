@@ -242,6 +242,7 @@ type EnterpriseUsageAttributionSnapshot struct {
 // EnterpriseUsageAttributionIdentity 是 API Key 认证成功时冻结的企业归属身份。
 // 定价时刻和窗口锚点由实际 usage 产生处补齐，避免改变现有 PricingAt 契约。
 type EnterpriseUsageAttributionIdentity struct {
+	BalanceMode              bool
 	EnterpriseID             int64
 	EnterpriseSubscriptionID int64
 	UpstreamSubscriptionID   int64
@@ -273,7 +274,7 @@ func SnapshotEnterpriseUsageAttribution(
 	requestAt time.Time,
 	dailyWindowAnchor, weeklyWindowAnchor, monthlyWindowAnchor *time.Time,
 ) *EnterpriseUsageAttributionSnapshot {
-	if identity == nil || identity.EnterpriseID <= 0 || identity.EnterpriseSubscriptionID <= 0 || requestAt.IsZero() {
+	if identity == nil || identity.EnterpriseID <= 0 || (!identity.BalanceMode && identity.EnterpriseSubscriptionID <= 0) || requestAt.IsZero() {
 		return nil
 	}
 	if identity.WindowAnchorsResolved {

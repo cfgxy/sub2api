@@ -299,6 +299,7 @@ func (r *apiKeyRepository) ResolveEnterpriseUsageAttributionIdentity(
 		return nil, service.ErrAPIKeyNotFound
 	}
 	var enterpriseID int64
+	var billingMode string
 	var enterpriseSubscriptionID, userSubscriptionID, resolvedUpstreamSubscriptionID sql.NullInt64
 	var employeeID, generation, assignmentSubscriptionID, assignmentGroupID sql.NullInt64
 	var dailyWindowStart, weeklyWindowStart, monthlyWindowStart sql.NullTime
@@ -309,6 +310,7 @@ func (r *apiKeyRepository) ResolveEnterpriseUsageAttributionIdentity(
 			       api_key.user_id,
 			       api_key.group_id,
 			       enterprise.id AS enterprise_id,
+			       enterprise.billing_mode,
 			       assignment.id AS assignment_id,
 			       assignment.employee_id,
 			       assignment.generation,
@@ -338,8 +340,15 @@ func (r *apiKeyRepository) ResolveEnterpriseUsageAttributionIdentity(
 			  AND api_key.deleted_at IS NULL
 			  AND api_key.status IN ('active', 'expired', 'quota_exhausted')
 			  AND api_key.enterprise_attribution_candidate = TRUE
+              AND (enterprise.billing_mode <> 'balance' OR EXISTS (
+                  SELECT 1 FROM user_allowed_groups a JOIN groups g ON g.id = a.group_id
+                  WHERE a.user_id = api_key.user_id AND g.id = api_key.group_id
+                    AND g.status = 'active' AND g.deleted_at IS NULL AND g.subscription_type = 'standard'
+                    AND (assignment.id IS NULL OR assignment.upstream_group_id = g.id)
+              ))
 		)
 		SELECT candidate.enterprise_id,
+		       candidate.billing_mode,
 		       enterprise_subscription.id,
 		       user_subscription.id,
 		       COALESCE(candidate.assignment_subscription_id, $3::bigint),
@@ -379,7 +388,7 @@ func (r *apiKeyRepository) ResolveEnterpriseUsageAttributionIdentity(
 		 )
 		ORDER BY enterprise_subscription.activated_at DESC, enterprise_subscription.id DESC
 			LIMIT 1`, []any{apiKeyID, credential, upstreamSubscriptionID},
-		&enterpriseID, &enterpriseSubscriptionID, &userSubscriptionID, &resolvedUpstreamSubscriptionID,
+		&enterpriseID, &billingMode, &enterpriseSubscriptionID, &userSubscriptionID, &resolvedUpstreamSubscriptionID,
 		&employeeID, &generation, &assignmentSubscriptionID, &assignmentGroupID,
 		&dailyWindowStart, &weeklyWindowStart, &monthlyWindowStart, &hasActiveAssignment)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -394,6 +403,21 @@ func (r *apiKeyRepository) ResolveEnterpriseUsageAttributionIdentity(
 	}
 	if !employeeID.Valid && hasActiveAssignment {
 		return nil, service.ErrEnterpriseAttributionUnavailable
+	}
+	if billingMode == "balance" {
+		if upstreamSubscriptionID != nil || assignmentSubscriptionID.Valid {
+			return nil, service.ErrEnterpriseAttributionUnavailable
+		}
+		identity := &service.EnterpriseUsageAttributionIdentity{
+			BalanceMode: true, EnterpriseID: enterpriseID, Classification: "controlled_external", WindowAnchorsResolved: true,
+		}
+		if employeeID.Valid {
+			value := employeeID.Int64
+			identity.EmployeeID = &value
+			identity.AssignmentGeneration = generation.Int64
+			identity.Classification = "employee"
+		}
+		return identity, nil
 	}
 	if !enterpriseSubscriptionID.Valid || !userSubscriptionID.Valid || !resolvedUpstreamSubscriptionID.Valid {
 		if hasActiveAssignment {

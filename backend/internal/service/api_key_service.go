@@ -858,6 +858,9 @@ func (s *APIKeyService) FinalizeEnterpriseUsageAttribution(
 	if copy.EmployeeID == nil {
 		return nil
 	}
+	if copy.BalanceMode {
+		return nil
+	}
 	synchronizer, ok := s.apiKeyRepo.(enterpriseEmployeeWeeklyLimitSynchronizer)
 	if !ok {
 		return ErrEnterpriseAttributionUnavailable

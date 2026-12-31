@@ -387,7 +387,13 @@ func (r *Repository) mutateEmployeeKey(ctx context.Context, operation string, pa
 			return nil, boundaryErr
 		}
 		oldPlaintext = current.Plaintext
-		result, err = rotateCurrentEmployeeKey(ctx, tx, params, dedicatedUserID, current, boundary)
+		if billingMode == "balance" {
+			if err = disableCurrentEmployeeKey(ctx, tx, params, current, boundary); err == nil {
+				result, err = insertSuccessorBalanceEmployeeKey(ctx, tx, params, dedicatedUserID, current, boundary)
+			}
+		} else {
+			result, err = rotateCurrentEmployeeKey(ctx, tx, params, dedicatedUserID, current, boundary)
+		}
 	default:
 		return nil, infraerrors.BadRequest("INVALID_ENTERPRISE_KEY_OPERATION", "enterprise key operation is invalid")
 	}
@@ -599,7 +605,8 @@ func insertFirstBalanceEmployeeKey(ctx context.Context, tx *sql.Tx, params Emplo
 		SELECT group_record.id
 		FROM user_allowed_groups AS allowed
 		JOIN groups AS group_record ON group_record.id = allowed.group_id
-		WHERE allowed.user_id = $1 AND group_record.status = 'active'
+		WHERE allowed.user_id = $1 AND group_record.status = 'active' AND group_record.deleted_at IS NULL
+          AND group_record.subscription_type = 'standard'
 		ORDER BY group_record.id LIMIT 1`, dedicatedUserID).Scan(&groupID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return employeeKeyRow{}, ErrEmployeeKeyUnavailable
@@ -623,8 +630,8 @@ func insertFirstBalanceEmployeeKey(ctx context.Context, tx *sql.Tx, params Emplo
 func insertSuccessorBalanceEmployeeKey(ctx context.Context, tx *sql.Tx, params EmployeeKeyMutationParams, dedicatedUserID int64, previous employeeKeyRow, boundary time.Time) (employeeKeyRow, error) {
 	var keyID int64
 	if err := tx.QueryRowContext(ctx, `
-		INSERT INTO api_keys (user_id, key, name, group_id, status, ip_whitelist, ip_blacklist, quota, quota_used, rate_limit_5h, rate_limit_1d, rate_limit_7d, usage_5h, usage_1d, usage_7d, window_5h_start, window_1d_start, window_7d_start)
-		SELECT $1, $2, source.name, source.group_id, 'active', source.ip_whitelist, source.ip_blacklist, 0, 0, source.rate_limit_5h, source.rate_limit_1d, source.rate_limit_7d, 0, 0, 0, NULL, NULL, NULL
+		INSERT INTO api_keys (user_id, key, name, group_id, status, ip_whitelist, ip_blacklist, quota, quota_used, expires_at, rate_limit_5h, rate_limit_1d, rate_limit_7d, usage_5h, usage_1d, usage_7d, window_5h_start, window_1d_start, window_7d_start)
+		SELECT $1, $2, source.name, source.group_id, 'active', source.ip_whitelist, source.ip_blacklist, source.quota, source.quota_used, source.expires_at, source.rate_limit_5h, source.rate_limit_1d, source.rate_limit_7d, source.usage_5h, source.usage_1d, source.usage_7d, source.window_5h_start, source.window_1d_start, source.window_7d_start
 		FROM api_keys AS source WHERE source.id = $3 RETURNING id`, dedicatedUserID, params.Plaintext, previous.ID).Scan(&keyID); err != nil {
 		return employeeKeyRow{}, err
 	}

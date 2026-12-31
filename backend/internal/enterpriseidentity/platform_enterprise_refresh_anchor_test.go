@@ -16,7 +16,7 @@ func TestRefreshPlatformEnterpriseSubscriptionsInitializesMissingAnchor(t *testi
 	fixed := time.Date(2026, 10, 2, 12, 30, 0, 0, time.UTC)
 	svc.now = func() time.Time { return fixed }
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT dedicated_upstream_user_id\s+FROM enterprises\s+WHERE id = \$1\s+FOR UPDATE`).
+	mock.ExpectQuery(`SELECT dedicated_upstream_user_id\s+FROM enterprises\s+WHERE billing_mode = 'subscription' AND id = \$1\s+FOR UPDATE`).
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"dedicated_upstream_user_id"}).AddRow(int64(99)))
 	mock.ExpectQuery(`SELECT id, upstream_user_subscription_id, observed_weekly_window_start\s+FROM enterprise_subscriptions\s+WHERE enterprise_id = \$1 AND status = 'active'\s+FOR UPDATE`).
@@ -50,7 +50,7 @@ func TestRefreshPlatformEnterpriseSubscriptionsReadsAnchorAfterConditionalUpdate
 	existing := time.Date(2026, 9, 28, 8, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return fixed }
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT dedicated_upstream_user_id\s+FROM enterprises\s+WHERE id = \$1\s+FOR UPDATE`).
+	mock.ExpectQuery(`SELECT dedicated_upstream_user_id\s+FROM enterprises\s+WHERE billing_mode = 'subscription' AND id = \$1\s+FOR UPDATE`).
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"dedicated_upstream_user_id"}).AddRow(int64(99)))
 	mock.ExpectQuery(`SELECT id, upstream_user_subscription_id, observed_weekly_window_start\s+FROM enterprise_subscriptions\s+WHERE enterprise_id = \$1 AND status = 'active'\s+FOR UPDATE`).
@@ -86,7 +86,7 @@ func TestRefreshPlatformEnterpriseSubscriptionsRelinksSameSubscriptionAfterWindo
 	oldAnchor := time.Date(2026, 9, 25, 12, 30, 0, 0, time.UTC)
 	newAnchor := oldAnchor.AddDate(0, 0, 7)
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT dedicated_upstream_user_id\s+FROM enterprises\s+WHERE id = \$1\s+FOR UPDATE`).
+	mock.ExpectQuery(`SELECT dedicated_upstream_user_id\s+FROM enterprises\s+WHERE billing_mode = 'subscription' AND id = \$1\s+FOR UPDATE`).
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"dedicated_upstream_user_id"}).AddRow(int64(99)))
 	mock.ExpectQuery(`SELECT id, upstream_user_subscription_id, observed_weekly_window_start\s+FROM enterprise_subscriptions\s+WHERE enterprise_id = \$1 AND status = 'active'\s+FOR UPDATE`).

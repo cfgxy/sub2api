@@ -475,6 +475,20 @@ func (s *Service) CreateEnterprise(ctx context.Context, input CreateEnterpriseIn
 	if upstreamStatus != "active" {
 		return nil, errDedicatedUserUnavailable
 	}
+	if input.BillingMode == "balance" {
+		var eligible bool
+		err = tx.QueryRowContext(ctx, `SELECT NOT EXISTS (
+			SELECT 1 FROM user_subscriptions WHERE user_id = $1 AND deleted_at IS NULL
+			AND status = 'active' AND expires_at > NOW()) AND EXISTS (
+			SELECT 1 FROM user_allowed_groups a JOIN groups g ON g.id = a.group_id
+			WHERE a.user_id = $1 AND g.status = 'active' AND g.deleted_at IS NULL AND g.subscription_type = 'standard')`, input.DedicatedUpstreamUser).Scan(&eligible)
+		if err != nil {
+			return nil, err
+		}
+		if !eligible {
+			return nil, errInvalidEnterpriseInput
+		}
+	}
 	// SHAN-322 baseline A: activating the enterprise subscription happens inside this
 	// same transaction. The active row mirrors the upstream native subscription —
 	// observed_weekly_window_start copies the upstream weekly_window_start and amounts
@@ -637,7 +651,7 @@ func (s *Service) ListPlatformEnterprises(ctx context.Context, search, status st
 		conditions = append(conditions, fmt.Sprintf("status = $%d", len(args)))
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT e.id, e.name, LOWER(BTRIM(e.portal_host)), e.dedicated_upstream_user_id, e.status, e.created_at,
+		SELECT e.id, e.name, LOWER(BTRIM(e.portal_host)), e.dedicated_upstream_user_id, e.billing_mode, e.status, e.created_at,
 		       e.seat_count,
 		       COALESCE((SELECT email FROM users WHERE id = e.admin_user_id), ''),
 		       COALESCE((SELECT concurrency FROM users WHERE id = e.dedicated_upstream_user_id), 0),
@@ -661,7 +675,7 @@ func (s *Service) ListPlatformEnterprises(ctx context.Context, search, status st
 		var item PlatformEnterprise
 		var adminEmail string
 		var subscriptionsJSON []byte
-		if err := rows.Scan(&item.ID, &item.Name, &item.Host, &item.DedicatedUpstreamUser, &item.Status, &item.CreatedAt,
+		if err := rows.Scan(&item.ID, &item.Name, &item.Host, &item.DedicatedUpstreamUser, &item.BillingMode, &item.Status, &item.CreatedAt,
 			&item.SeatCount, &adminEmail, &item.DedicatedConcurrency, &item.EmployeeCount, &item.ActiveEmployeeCount, &item.ActiveSessionCount, &item.ActiveKeyCount, &subscriptionsJSON); err != nil {
 			return nil, err
 		}
@@ -682,7 +696,7 @@ func (s *Service) RefreshPlatformEnterpriseSubscriptionsForDedicatedUser(ctx con
 	err := s.db.QueryRowContext(ctx, `
 		SELECT id
 		FROM enterprises
-		WHERE dedicated_upstream_user_id = $1 AND status = 'active'
+		WHERE dedicated_upstream_user_id = $1 AND status = 'active' AND billing_mode = 'subscription'
 	`, dedicatedUpstreamUserID).Scan(&enterpriseID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -709,7 +723,7 @@ func (s *Service) RefreshPlatformEnterpriseSubscriptions(ctx context.Context, en
 	if err = tx.QueryRowContext(ctx, `
 		SELECT dedicated_upstream_user_id
 		FROM enterprises
-		WHERE id = $1
+		WHERE billing_mode = 'subscription' AND id = $1
 		FOR UPDATE
 	`, enterpriseID).Scan(&dedicatedUpstreamUserID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -857,7 +871,7 @@ func (s *Service) RefreshPlatformEnterpriseSubscriptions(ctx context.Context, en
 
 func (s *Service) GetPlatformEnterprise(ctx context.Context, id int64) (*PlatformEnterprise, error) {
 	var item PlatformEnterprise
-	err := s.db.QueryRowContext(ctx, `SELECT id, name, LOWER(BTRIM(portal_host)), dedicated_upstream_user_id, status, created_at, seat_count FROM enterprises WHERE id = $1`, id).Scan(&item.ID, &item.Name, &item.Host, &item.DedicatedUpstreamUser, &item.Status, &item.CreatedAt, &item.SeatCount)
+	err := s.db.QueryRowContext(ctx, `SELECT id, name, LOWER(BTRIM(portal_host)), dedicated_upstream_user_id, billing_mode, status, created_at, seat_count FROM enterprises WHERE id = $1`, id).Scan(&item.ID, &item.Name, &item.Host, &item.DedicatedUpstreamUser, &item.BillingMode, &item.Status, &item.CreatedAt, &item.SeatCount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNotFound
 	}
