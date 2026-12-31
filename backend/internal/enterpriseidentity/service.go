@@ -201,6 +201,7 @@ type PlatformEnterprise struct {
 	BillingMode           string                 `json:"billing_mode"`
 	Status                string                 `json:"status"`
 	CreatedAt             time.Time              `json:"created_at"`
+	RemainingBalance      *string                `json:"remaining_balance,omitempty"`
 	AdminEmail            string                 `json:"admin_email"`
 	EmployeeCount         int64                  `json:"employee_count"`
 	ActiveEmployeeCount   int64                  `json:"active_employee_count"`
@@ -882,8 +883,11 @@ func (s *Service) GetPlatformEnterprise(ctx context.Context, id int64) (*Platfor
 	err = s.db.QueryRowContext(ctx, `
 		SELECT COALESCE((SELECT email FROM users WHERE id = e.admin_user_id), ''),
 		       COALESCE((SELECT concurrency FROM users WHERE id = e.dedicated_upstream_user_id), 0),
+		       CASE WHEN e.billing_mode = 'balance' THEN
+		           (SELECT balance::text FROM users WHERE id = e.dedicated_upstream_user_id AND deleted_at IS NULL)
+		       END,
 		       `+platformSubscriptionsSQL+`
-		FROM enterprises AS e WHERE e.id = $1`, id).Scan(&item.AdminEmail, &item.DedicatedConcurrency, &subscriptionsJSON)
+		FROM enterprises AS e WHERE e.id = $1`, id).Scan(&item.AdminEmail, &item.DedicatedConcurrency, &item.RemainingBalance, &subscriptionsJSON)
 	if err != nil {
 		return nil, err
 	}

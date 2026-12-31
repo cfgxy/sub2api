@@ -53,6 +53,10 @@ func TestBalanceTenantLifecycle(t *testing.T) {
 	var balance float64
 	require.NoError(t, db.QueryRow(`SELECT balance FROM users WHERE id=$1`, uid).Scan(&balance))
 	require.Equal(t, 8.75, balance)
+	detail, err := svc.GetPlatformEnterprise(ctx, tenant.ID)
+	require.NoError(t, err)
+	require.NotNil(t, detail.RemainingBalance)
+	require.Equal(t, "8.75000000", *detail.RemainingBalance)
 	p.ExpectedAPIKeyID = first.Key.ID
 	p.Plaintext += "-next"
 	p.IdempotencyKey = "next"

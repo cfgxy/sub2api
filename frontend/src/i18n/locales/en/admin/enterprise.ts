@@ -34,7 +34,7 @@ export default {
     shell: { switchLight: 'Switch to light mode', switchDark: 'Switch to dark mode', lightMode: 'Light mode', darkMode: 'Dark mode', expandSidebar: 'Expand sidebar', collapseSidebar: 'Collapse sidebar', toggleMenu: 'Toggle menu' },
     common: {
       management: 'Enterprises', name: 'Enterprise name', portalHost: 'Portal domain', adminAccount: 'Primary account',
-      upstreamUserId: 'Dedicated upstream user ID', status: 'Status', createdAt: 'Created at', subscriptions: 'Subscriptions',
+      upstreamUserId: 'Dedicated upstream user ID', status: 'Status', createdAt: 'Created at', subscriptions: 'Subscriptions', remainingBalance: 'Remaining enterprise balance',
       notConfigured: 'Not configured', noSubscriptions: 'No subscriptions', noActiveSubscriptions: 'No active or pending subscriptions',
       employeeCount: 'Employees', activeEmployees: 'Active employees', activeSessions: 'Active sessions', activeKeys: 'Active Keys', seats: 'Employee seats',
       back: 'Back', disable: 'Disable', enable: 'Enable', view: 'View', cancel: 'Cancel',

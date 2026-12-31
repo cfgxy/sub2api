@@ -25,13 +25,14 @@ func TestGetPlatformEnterpriseIncludesSubscriptionAndImpactSummary(t *testing.T)
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "dedicated", "billing_mode", "status", "created_at", "seat_count"}).
 			AddRow(int64(7), "Acme", "acme.example.com", int64(99), "subscription", "active", createdAt, 5))
 	mock.ExpectQuery(`(?s)SELECT COALESCE.*FROM enterprises AS e WHERE e.id = \$1`).WithArgs(int64(7)).
-		WillReturnRows(sqlmock.NewRows([]string{"admin_email", "concurrency", "subscriptions"}).AddRow("admin@example.com", 5, subscriptions))
+		WillReturnRows(sqlmock.NewRows([]string{"admin_email", "concurrency", "remaining_balance", "subscriptions"}).AddRow("admin@example.com", 5, nil, subscriptions))
 	mock.ExpectQuery(`(?s)SELECT.*COUNT\(\*\).*enterprise_employees`).WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"employees", "active_employees", "sessions", "keys"}).AddRow(int64(12), int64(10), int64(3), int64(8)))
 
 	item, err := svc.GetPlatformEnterprise(context.Background(), 7)
 
 	require.NoError(t, err)
+	require.Nil(t, item.RemainingBalance)
 	require.Equal(t, "a***@example.com", item.AdminEmail)
 	require.Equal(t, int64(12), item.EmployeeCount)
 	require.Equal(t, int64(10), item.ActiveEmployeeCount)

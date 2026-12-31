@@ -13,6 +13,7 @@ export interface PlatformEnterprise {
   portal_host: string
   dedicated_upstream_user_id: number
   billing_mode: 'subscription' | 'balance'
+  remaining_balance?: string
   status: 'active' | 'disabled'
   created_at: string
   admin_email: string

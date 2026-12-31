@@ -112,11 +112,20 @@
                   <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.common.activeKeys') }}</dt>
                   <dd class="mt-1 text-sm font-medium text-gray-900 dark:text-white">{{ item.active_key_count }}</dd>
                 </div>
-                <div class="sm:col-span-2">
+                <template v-if="item.billing_mode === 'balance'">
+                  <div>
+                    <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.create.billingModeLabel') }}</dt>
+                    <dd class="mt-1 text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.enterprise.create.billingModeBalance') }}</dd>
+                  </div>
+                  <div data-testid="enterprise-detail-balance">
+                    <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.common.remainingBalance') }}</dt>
+                    <dd class="mt-1 text-sm font-semibold tabular-nums text-gray-900 dark:text-white">{{ item.remaining_balance != null ? `$${item.remaining_balance}` : '—' }}</dd>
+                  </div>
+                </template>
+                <div v-else class="sm:col-span-2">
                   <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.common.subscriptions') }}</dt>
                   <dd class="mt-1 grid gap-1.5 text-sm font-medium text-gray-900 dark:text-white">
-                    <span v-if="item.billing_mode === 'balance'">{{ t('admin.enterprise.create.billingModeBalance') }}</span>
-                    <template v-else-if="item.subscriptions.length">
+                    <template v-if="item.subscriptions.length">
                       <span v-for="subscription in item.subscriptions" :key="subscription.id">{{ subscriptionLabel(subscription) }}</span>
                     </template>
                     <span v-else data-testid="enterprise-detail-no-subscriptions">{{ t('admin.enterprise.common.noActiveSubscriptions') }}</span>

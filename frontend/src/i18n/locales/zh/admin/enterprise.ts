@@ -34,7 +34,7 @@ export default {
     shell: { switchLight: '切换为亮色', switchDark: '切换为暗色', lightMode: '亮色模式', darkMode: '暗色模式', expandSidebar: '展开侧边栏', collapseSidebar: '收起侧边栏', toggleMenu: '切换菜单' },
     common: {
       management: '企业管理', name: '企业名称', portalHost: '入口域名', adminAccount: '主账号',
-      upstreamUserId: '专用上游用户 ID', status: '状态', createdAt: '创建时间', subscriptions: '关联订阅',
+      upstreamUserId: '专用上游用户 ID', status: '状态', createdAt: '创建时间', subscriptions: '关联订阅', remainingBalance: '企业剩余余额',
       notConfigured: '未配置', noSubscriptions: '无订阅', noActiveSubscriptions: '无活动或待生效订阅',
       employeeCount: '员工总数', activeEmployees: '在职员工', activeSessions: '活动会话', activeKeys: '活动 Key', seats: '员工席位数',
       back: '返回', disable: '停用', enable: '启用', view: '查看', cancel: '取消',
