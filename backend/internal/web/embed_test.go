@@ -373,7 +373,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 		req1 := httptest.NewRequest(http.MethodGet, "/", nil)
 		router.ServeHTTP(w1, req1)
 		require.Equal(t, http.StatusOK, w1.Code)
-		assert.Equal(t, "no-store", w1.Header().Get("Cache-Control"))
+		assertNoStoreHTMLHeaders(t, w1.Header())
 
 		etag := server.cache.Get().ETag
 		require.NotEmpty(t, etag)
@@ -384,7 +384,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 			req.Header.Set("If-None-Match", etag)
 			router.ServeHTTP(w, req)
 			require.Equal(t, http.StatusOK, w.Code)
-			assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			assertNoStoreHTMLHeaders(t, w.Header())
 			assert.Empty(t, w.Header().Get("ETag"))
 			responses = append(responses, w)
 		}
@@ -401,7 +401,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 		assert.NotEqual(t, responses[0].Header().Get("Content-Security-Policy"), responses[1].Header().Get("Content-Security-Policy"))
 	})
 
-	t.Run("sets_cache_control_header", func(t *testing.T) {
+	t.Run("sets_no_store_cache_headers", func(t *testing.T) {
 		provider := &mockSettingsProvider{
 			settings: map[string]string{"test": "value"},
 		}
@@ -416,7 +416,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 
 		server.serveIndexHTML(c)
 
-		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		assertNoStoreHTMLHeaders(t, w.Header())
 	})
 
 	t.Run("fallback_on_settings_error", func(t *testing.T) {
@@ -440,7 +440,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 		// Fallback must still replace all inline-script nonce placeholders.
 		assert.Equal(t, http.StatusOK, w.Code)
 		assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
-		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		assertNoStoreHTMLHeaders(t, w.Header())
 		assert.Contains(t, w.Body.String(), `<script id="enterprise-branding" nonce="nonce123">`)
 		assert.NotContains(t, w.Body.String(), NonceHTMLPlaceholder)
 	})
@@ -463,6 +463,78 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code)
 		assert.Contains(t, w.Body.String(), `<script id="enterprise-branding" nonce="serialization-nonce">`)
 		assert.NotContains(t, w.Body.String(), NonceHTMLPlaceholder)
+	})
+}
+
+func assertNoStoreHTMLHeaders(t *testing.T, header http.Header) {
+	t.Helper()
+	assert.Equal(t, "no-cache, no-store, must-revalidate", header.Get("Cache-Control"))
+	assert.Equal(t, "no-cache", header.Get("Pragma"))
+	assert.Equal(t, "0", header.Get("Expires"))
+	assert.Equal(t, "no-store", header.Get("CDN-Cache-Control"))
+	assert.Equal(t, "no-store", header.Get("Surrogate-Control"))
+}
+
+func TestFrontendServer_NoStoreHeadersOnEveryHTMLPath(t *testing.T) {
+	t.Run("cache_hit", func(t *testing.T) {
+		provider := &mockSettingsProvider{
+			settings: map[string]string{"test": "value"},
+		}
+
+		server, err := NewFrontendServer(provider)
+		require.NoError(t, err)
+
+		w1 := httptest.NewRecorder()
+		c1, _ := gin.CreateTestContext(w1)
+		c1.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c1.Set(middleware.CSPNonceKey, "nonce1")
+		server.serveIndexHTML(c1)
+		require.Equal(t, http.StatusOK, w1.Code)
+
+		w2 := httptest.NewRecorder()
+		c2, _ := gin.CreateTestContext(w2)
+		c2.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c2.Set(middleware.CSPNonceKey, "nonce2")
+		server.serveIndexHTML(c2)
+
+		assert.Equal(t, http.StatusOK, w2.Code)
+		assertNoStoreHTMLHeaders(t, w2.Header())
+	})
+
+	t.Run("settings_error_fallback", func(t *testing.T) {
+		provider := &mockSettingsProvider{
+			err: context.DeadlineExceeded,
+		}
+
+		server, err := NewFrontendServer(provider)
+		require.NoError(t, err)
+
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c.Set(middleware.CSPNonceKey, "nonce123")
+		server.serveIndexHTML(c)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assertNoStoreHTMLHeaders(t, w.Header())
+	})
+
+	t.Run("settings_marshal_error_fallback", func(t *testing.T) {
+		provider := &mockSettingsProvider{
+			settings: make(chan struct{}),
+		}
+
+		server, err := NewFrontendServer(provider)
+		require.NoError(t, err)
+
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c.Set(middleware.CSPNonceKey, "nonce123")
+		server.serveIndexHTML(c)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assertNoStoreHTMLHeaders(t, w.Header())
 	})
 }
 
@@ -1025,4 +1097,55 @@ func BenchmarkFrontendServerServeIndexHTML(b *testing.B) {
 
 		server.serveIndexHTML(c)
 	}
+}
+
+func TestMissingAssetsAreNotFoundAndUncached(t *testing.T) {
+	provider := &mockSettingsProvider{settings: map[string]string{"test": "value"}}
+	server, err := NewFrontendServer(provider)
+	require.NoError(t, err)
+
+	handlers := map[string]gin.HandlerFunc{
+		"frontend_server": server.Middleware(),
+		"legacy":          ServeEmbeddedFrontend(),
+	}
+	for name, handler := range handlers {
+		t.Run(name, func(t *testing.T) {
+			router := gin.New()
+			router.Use(handler)
+
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				for _, path := range []string{"/assets/index-Zz9Yy8Xx.js", "/assets/index-Zz9Yy8Xx.css", "/assets/no-hash.js", "/assets/sub/dir.js"} {
+					w := httptest.NewRecorder()
+					router.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+					assert.Equal(t, http.StatusNotFound, w.Code, "%s %s", method, path)
+					assert.Equal(t, "no-store", w.Header().Get("Cache-Control"), "%s %s", method, path)
+					assert.NotContains(t, w.Header().Get("Content-Type"), "text/html", "%s %s", method, path)
+					assert.NotContains(t, strings.ToLower(w.Body.String()), "<!doctype html>", "%s %s", method, path)
+				}
+			}
+
+			// SPA routes keep falling back to index.html.
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+			assert.Equal(t, http.StatusOK, w.Code)
+			assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+
+			// A route that merely begins with "assets" is not under /assets/.
+			w = httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assetsfoo", nil))
+			assert.Equal(t, http.StatusOK, w.Code)
+			assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+		})
+	}
+
+	entries, err := fs.ReadDir(server.distFS, "assets")
+	if err != nil || len(entries) == 0 {
+		t.Skip("no built assets embedded; existing-asset case needs a frontend build")
+	}
+	router := gin.New()
+	router.Use(server.Middleware())
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assets/"+entries[0].Name(), nil))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.NotEqual(t, "no-store", w.Header().Get("Cache-Control"))
 }
