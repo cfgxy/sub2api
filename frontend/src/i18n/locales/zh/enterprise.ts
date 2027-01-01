@@ -152,6 +152,7 @@ export default {
         overviewEmptyTitle: '当前筛选条件暂无消费',
         overviewEmptyDescription: '调整筛选范围或等待员工产生调用后再查看。',
         columnCost: '实际费用',
+        employeesWithUsage: '{count} 名员工有消费',
       },
     },
     home: {

@@ -88,9 +88,10 @@
               <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.create.seatsDescription') }}</p>
             </div>
             <div data-testid="enterprise-create-billing-mode">
+              <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-dark-200">{{ t('admin.enterprise.create.billingModeLabel') }}</label>
               <Select
                 v-model="form.billing_mode"
-                :label="t('admin.enterprise.create.billingModeLabel')"
+                :aria-label="t('admin.enterprise.create.billingModeLabel')"
                 :options="[
                   { value: 'subscription', label: t('admin.enterprise.create.billingModeSubscription') },
                   { value: 'balance', label: t('admin.enterprise.create.billingModeBalance') },

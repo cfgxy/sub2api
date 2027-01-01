@@ -96,7 +96,7 @@
             <StatusBadge status="neutral" label="" class="mt-1" />
             <div class="min-w-0">
               <p class="text-sm font-semibold text-gray-900 dark:text-white">
-                {{ t('enterprise.workbench.employeesWithUsage', { count: summary?.employee_count || 0 }) }}
+                {{ t('enterprise.workbench.balance.employeesWithUsage', { count: summary?.employee_count || 0 }) }}
               </p>
               <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
                 {{ t('enterprise.workbench.activeEmployees', { count: summary?.active_employee_count || 0 }) }}

@@ -152,6 +152,7 @@ export default {
         overviewEmptyTitle: 'No spending for the current filter',
         overviewEmptyDescription: 'Adjust filters or wait for employee usage.',
         columnCost: 'Actual cost',
+        employeesWithUsage: '{count} employees with spending',
       },
     },
     home: {
