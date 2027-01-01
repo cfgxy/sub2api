@@ -475,7 +475,7 @@ func TestResetPasswordBindsEnterpriseAndRejectsReplay(t *testing.T) {
 
 	expectEnterprise := func() {
 		mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	}
 	expectEnterprise()
 	mock.ExpectBegin()
@@ -503,7 +503,7 @@ func TestAuthenticateRejectsDisabledEmployeeImmediately(t *testing.T) {
 	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(svc.secret)
 	require.NoError(t, err)
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectQuery("SELECT current_email, status, auth_version, must_change_password").WithArgs(int64(1), int64(9)).
 		WillReturnRows(sqlmock.NewRows([]string{"current_email", "status", "auth_version", "must_change_password"}).AddRow("employee@example.com", "disabled", 3, false))
 
@@ -519,7 +519,7 @@ func TestAuthenticateRequiresHostAndTokenEnterpriseToMatch(t *testing.T) {
 	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(svc.secret)
 	require.NoError(t, err)
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 
 	_, _, err = svc.Authenticate(context.Background(), "acme.example.com", raw)
 	require.ErrorIs(t, err, errWrongHost)
@@ -533,7 +533,7 @@ func TestAuthenticateRejectsDisabledEnterpriseImmediately(t *testing.T) {
 	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(svc.secret)
 	require.NoError(t, err)
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "disabled"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "disabled", "subscription"))
 
 	_, _, err = svc.Authenticate(context.Background(), "acme.example.com", raw)
 	require.ErrorIs(t, err, errEnterpriseInactive)
@@ -551,7 +551,7 @@ func TestAdminPasswordChangeInvalidatesEnterpriseAccessToken(t *testing.T) {
 	version := expectedUserTokenVersion("admin@example.com", string(oldHash))
 
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectQuery("SELECT 'admin'.*users.password_hash").WithArgs(int64(5), "admin@example.com", int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"principal_type", "id", "email", "role", "password_hash", "status", "auth_version", "force_change", "expires"}).
 			AddRow("admin", 5, "admin@example.com", "enterprise_admin", string(oldHash), "active", version, false, nil))
@@ -565,7 +565,7 @@ func TestAdminPasswordChangeInvalidatesEnterpriseAccessToken(t *testing.T) {
 	require.NoError(t, err)
 
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectQuery("SELECT users.email, users.password_hash, users.status").WithArgs(int64(1), int64(5)).
 		WillReturnRows(sqlmock.NewRows([]string{"email", "password_hash", "status"}).AddRow("admin@example.com", string(newHash), "active"))
 
@@ -586,7 +586,7 @@ func TestRefreshReplayRevokesEntireFamily(t *testing.T) {
 	expires := now.Add(refreshTokenTTL)
 	expectEnterprise := func() {
 		mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	}
 
 	expectEnterprise()
@@ -631,7 +631,7 @@ func TestRefreshReplayRevokesEntireFamily(t *testing.T) {
 func TestLogoutRejectsUnknownRefreshToken(t *testing.T) {
 	svc, mock := newMockService(t)
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectBegin()
 	mock.ExpectQuery("FROM enterprise_refresh_tokens AS token.*JOIN enterprise_sessions AS session").WithArgs(int64(1), tokenHash("missing")).WillReturnError(sql.ErrNoRows)
 	mock.ExpectRollback()
@@ -643,7 +643,7 @@ func TestRequestResetReturnsSuccessAndDeletesTokenWhenDeliveryFails(t *testing.T
 	svc, mock := newMockService(t)
 	svc.mailer = failingResetMailer{err: errors.New("smtp unavailable")}
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectQuery("SELECT id, current_email FROM enterprise_employees").WithArgs(int64(1), "employee@example.com").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "current_email"}).AddRow(9, "employee@example.com"))
 	mock.ExpectExec("INSERT INTO enterprise_password_reset_tokens").WithArgs(sqlmock.AnyArg(), int64(1), int64(9), sqlmock.AnyArg(), sqlmock.AnyArg()).
@@ -660,7 +660,7 @@ func TestRequestResetReturnsSuccessAndDeletesTokenWhenDeliveryFails(t *testing.T
 func TestRequestResetReturnsSuccessForUnavailableIdentity(t *testing.T) {
 	svc, mock := newMockService(t)
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectQuery("SELECT id, current_email FROM enterprise_employees").WithArgs(int64(1), "inactive@example.com").WillReturnError(sql.ErrNoRows)
 	require.NoError(t, svc.RequestReset(context.Background(), "acme.example.com", "inactive@example.com", "https://acme.example.com/reset", "en"))
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -669,7 +669,7 @@ func TestRequestResetReturnsSuccessForUnavailableIdentity(t *testing.T) {
 func TestRequestResetDeletesTokenWhenMailerIsUnavailable(t *testing.T) {
 	svc, mock := newMockService(t)
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectQuery("SELECT id, current_email FROM enterprise_employees").WithArgs(int64(1), "employee@example.com").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "current_email"}).AddRow(9, "employee@example.com"))
 	mock.ExpectExec("INSERT INTO enterprise_password_reset_tokens").WithArgs(sqlmock.AnyArg(), int64(1), int64(9), sqlmock.AnyArg(), sqlmock.AnyArg()).

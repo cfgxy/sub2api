@@ -9,7 +9,7 @@ export default {
       source: { available: 'Available', unavailable: 'Unavailable' },
       allocation: { normal: 'Normal', overage: 'Overage' },
       platform: { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', antigravity: 'Antigravity' },
-      window: { week: 'Weekly', day: 'Daily', month: 'Monthly' },
+      window: { week: 'Weekly', day: 'Daily', month: 'Monthly', balance: 'Balance' },
     },
     audit: {
       event: {
@@ -48,7 +48,9 @@ export default {
       refreshSubscriptions: 'Refresh subscriptions', refreshSubscriptionsSuccess: 'Subscription relationship synchronized and display reloaded', refreshSubscriptionsFailed: 'Failed to refresh subscription relationship; retry', refreshSubscriptionsReloadFailed: 'Subscription relationship synchronized, but reloading the display failed; retry',
       disableSubscription: '{plan} ({status}, weekly limit {limit})',
       summaryValue: '{plan} ({status})',
+      balanceSummary: 'Recharge · Balance {balance}',
       disableConfirm: 'Disable {name}? Subscriptions: {subscriptions}; employees: {employees} ({activeEmployees} active); active sessions: {sessions}; active Keys: {keys}. New sign-ins will be denied, active sessions revoked, and active Keys disabled. History is retained.',
+      disableConfirmBalance: 'Disable {name}? Service type: Recharge (remaining balance {balance}); employees: {employees} ({activeEmployees} active); active sessions: {sessions}; active Keys: {keys}. New sign-ins will be denied, active sessions revoked, and active Keys disabled. History is retained.',
       disableTitle: 'Disable enterprise', disableReason: 'Platform operator confirmed disable', disableSuccess: 'Enterprise disabled', disableFailed: 'Failed to disable enterprise',
       enableConfirm: 'Enable {name}? Portal sign-in will resume. Revoked sessions and disabled Key allocations will not be restored automatically; an administrator must reassign them if needed.',
       enableTitle: 'Enable enterprise', enableReason: 'Platform operator confirmed enable', enableSuccess: 'Enterprise enabled', enableFailed: 'Failed to enable enterprise',

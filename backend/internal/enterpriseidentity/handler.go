@@ -797,6 +797,14 @@ func (h *Handler) employeeQuotaSnapshot(ctx context.Context, enterpriseID, emplo
 	if err != nil {
 		return nil, nil, err
 	}
+	if usage.WindowType == "balance" {
+		return usage, &EnterprisePoolStatus{
+			SourceStatus:  "unavailable",
+			PoolLimit:     "0",
+			PoolUsed:      "0",
+			PoolRemaining: "0",
+		}, nil
+	}
 	pool, err := h.service.GetEnterprisePoolStatus(ctx, enterpriseID)
 	if err != nil {
 		return nil, nil, err

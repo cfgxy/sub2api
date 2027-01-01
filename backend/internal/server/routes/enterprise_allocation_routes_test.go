@@ -144,7 +144,7 @@ func TestEnterpriseAllocationRoutesAcceptEnterpriseAdminOrStandardJWT(t *testing
 			SessionID: "33333333-3333-3333-3333-333333333333",
 		})
 		mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("other.example.com").
-			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(10, "Other", "other.example.com", 42, "active"))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(10, "Other", "other.example.com", 42, "active", "subscription"))
 
 		response := performAllocationJWTRequest(router, http.MethodGet, "/api/v1/enterprise/subscriptions/11/allocations/22?enterprise_id=9&window_type=week&window_anchor=2026-09-08T00:00:00Z", nil, "other.example.com", token)
 		require.Equal(t, http.StatusUnauthorized, response.Code)
@@ -263,7 +263,7 @@ func newEnterpriseJWTAllocationRouteTestRouter(t *testing.T, store handler.Enter
 
 func expectEnterpriseAdminAuthentication(mock sqlmock.Sqlmock, host string, enterpriseID, userID int64, sessionID string) {
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs(host).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(enterpriseID, "Acme", host, userID, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(enterpriseID, "Acme", host, userID, "active", "subscription"))
 	mock.ExpectQuery("SELECT users.email, users.password_hash, users.status").WithArgs(enterpriseID, userID).
 		WillReturnRows(sqlmock.NewRows([]string{"email", "password_hash", "status"}).AddRow("admin@example.com", "admin-password-hash", "active"))
 	mock.ExpectQuery("SELECT EXISTS").WithArgs(enterpriseID, sessionID).
@@ -272,7 +272,7 @@ func expectEnterpriseAdminAuthentication(mock sqlmock.Sqlmock, host string, ente
 
 func expectEnterpriseEmployeeAuthentication(mock sqlmock.Sqlmock, host string, enterpriseID, employeeID, authVersion int64, sessionID string) {
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs(host).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(enterpriseID, "Acme", host, 42, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(enterpriseID, "Acme", host, 42, "active", "subscription"))
 	mock.ExpectQuery("SELECT current_email, status, auth_version, must_change_password").WithArgs(enterpriseID, employeeID).
 		WillReturnRows(sqlmock.NewRows([]string{"current_email", "status", "auth_version", "must_change_password"}).AddRow("employee@example.com", "active", authVersion, false))
 	mock.ExpectQuery("SELECT EXISTS").WithArgs(enterpriseID, sessionID).

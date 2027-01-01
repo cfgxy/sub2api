@@ -74,6 +74,8 @@ type WorkbenchUsageTrendPoint struct {
 }
 
 type WorkbenchSummary struct {
+	BillingMode                string                     `json:"billing_mode"`
+	RemainingBalance           *string                    `json:"remaining_balance,omitempty"`
 	TotalUsageCredit           string                     `json:"total_usage_credit"`
 	TotalRequests              int64                      `json:"total_requests"`
 	EmployeeCount              int64                      `json:"employee_count"`
@@ -107,9 +109,9 @@ type WorkbenchUsageRow struct {
 	APIKeyID             int64     `json:"api_key_id"`
 	APIKeyMasked         string    `json:"api_key_masked"`
 	Model                string    `json:"model,omitempty"`
-	WindowType           string    `json:"window_type"`
-	WindowAnchor         time.Time `json:"window_anchor"`
-	RequestAt            time.Time `json:"request_at"`
+	WindowType           string     `json:"window_type"`
+	WindowAnchor         *time.Time `json:"window_anchor,omitempty"`
+	RequestAt            time.Time  `json:"request_at"`
 	Classification       string    `json:"classification"`
 	AssignmentGeneration int64     `json:"assignment_generation"`
 	UsageCredit          string    `json:"usage_credit"`
@@ -205,7 +207,7 @@ func parseWorkbenchQuery(c *gin.Context, requirePage bool) (workbenchQuery, bool
 	q.Model = strings.TrimSpace(c.Query("model"))
 
 	q.WindowType = strings.TrimSpace(c.Query("window_type"))
-	if q.WindowType != "" && q.WindowType != "week" {
+	if q.WindowType != "" && q.WindowType != "week" && q.WindowType != "balance" {
 		response.BadRequest(c, "invalid window_type")
 		return workbenchQuery{}, false
 	}
@@ -319,8 +321,183 @@ func buildWorkbenchUsageScope(enterpriseID int64, q workbenchQuery, currentWeek 
 	return workbenchSQLScope{where: strings.Join(conditions, " AND "), args: args}
 }
 
-func (h *WorkbenchHandler) getSummary(ctx context.Context, enterpriseID int64, q workbenchQuery) (*WorkbenchSummary, error) {
+func (h *WorkbenchHandler) loadEnterpriseBillingSummary(ctx context.Context, enterpriseID int64) (string, *string, error) {
+	var billingMode string
+	var remainingBalance sql.NullString
+	err := h.owner.service.db.QueryRowContext(ctx, `
+		SELECT billing_mode,
+		       CASE WHEN billing_mode = 'balance' THEN
+		           (SELECT balance::text FROM users WHERE id = dedicated_upstream_user_id AND deleted_at IS NULL)
+		       END
+		FROM enterprises
+		WHERE id = $1
+	`, enterpriseID).Scan(&billingMode, &remainingBalance)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "subscription", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	if billingMode == "" {
+		billingMode = "subscription"
+	}
+	if !remainingBalance.Valid {
+		return billingMode, nil, nil
+	}
+	bal := remainingBalance.String
+	return billingMode, &bal, nil
+}
+
+func buildBalanceWorkbenchUsageScope(enterpriseID int64, q workbenchQuery) workbenchSQLScope {
+	conditions := []string{"attribution.enterprise_id = $1", "attribution.window_type = 'balance'"}
+	args := []any{enterpriseID}
+	add := func(condition string, value any) {
+		args = append(args, value)
+		conditions = append(conditions, fmt.Sprintf(condition, len(args)))
+	}
+	if q.DepartmentID != nil {
+		add("employee.department_id = $%d", *q.DepartmentID)
+	}
+	if q.EmployeeID != nil {
+		add("attribution.employee_id = $%d", *q.EmployeeID)
+	}
+	if q.APIKeyID != nil {
+		add("attribution.api_key_id = $%d", *q.APIKeyID)
+	}
+	if q.Model != "" {
+		add("usage_log.model = $%d", q.Model)
+	}
+	if q.StartAt != nil {
+		add("attribution.request_at >= $%d", *q.StartAt)
+	}
+	if q.EndAt != nil {
+		add("attribution.request_at < $%d", *q.EndAt)
+	}
+	return workbenchSQLScope{where: strings.Join(conditions, " AND "), args: args}
+}
+
+func (h *WorkbenchHandler) getBalanceSummary(ctx context.Context, enterpriseID int64, q workbenchQuery, remainingBalance *string) (*WorkbenchSummary, error) {
 	result := &WorkbenchSummary{
+		BillingMode:             "balance",
+		RemainingBalance:        remainingBalance,
+		TotalUsageCredit:        "0",
+		EnterprisePoolLimit:     "0",
+		EnterprisePoolUsed:      "0",
+		EnterprisePoolRemaining: "0",
+		PoolSourceStatus:        "unavailable",
+		PoolSource:              "upstream balance",
+		PoolWindowType:          "balance",
+		EmployeeSummaries:       make([]WorkbenchEmployeeSummary, 0),
+		UsageTrend:              make([]WorkbenchUsageTrendPoint, 0),
+	}
+	if remainingBalance != nil {
+		result.PoolSourceStatus = "available"
+		result.EnterprisePoolRemaining = *remainingBalance
+		if bal, err := decimal.NewFromString(strings.TrimSpace(*remainingBalance)); err == nil && !bal.IsPositive() {
+			result.EnterprisePoolExhausted = true
+		}
+	}
+
+	scope := buildBalanceWorkbenchUsageScope(enterpriseID, q)
+	if err := h.owner.service.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(COALESCE(usage_log.actual_cost, 0)), 0)::text, COUNT(*)
+		FROM enterprise_usage_attributions AS attribution
+		LEFT JOIN usage_logs AS usage_log ON usage_log.id = attribution.usage_log_id
+		LEFT JOIN enterprise_employees AS employee
+		  ON employee.enterprise_id = attribution.enterprise_id AND employee.id = attribution.employee_id
+		WHERE `+scope.where, scope.args...).Scan(&result.TotalUsageCredit, &result.TotalRequests); err != nil {
+		return nil, err
+	}
+
+	activeArgs := []any{enterpriseID}
+	activeWhere := "enterprise_id = $1 AND status = 'active'"
+	if q.DepartmentID != nil {
+		activeArgs = append(activeArgs, *q.DepartmentID)
+		activeWhere += " AND department_id = $2"
+	}
+	if err := h.owner.service.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM enterprise_employees WHERE `+activeWhere, activeArgs...).Scan(&result.ActiveEmployeeCount); err != nil {
+		return nil, err
+	}
+
+	if err := h.owner.service.db.QueryRowContext(ctx, `
+		SELECT COUNT(DISTINCT attribution.employee_id)
+		FROM enterprise_usage_attributions AS attribution
+		LEFT JOIN usage_logs AS usage_log ON usage_log.id = attribution.usage_log_id
+		LEFT JOIN enterprise_employees AS employee
+		  ON employee.enterprise_id = attribution.enterprise_id AND employee.id = attribution.employee_id
+		WHERE `+scope.where+` AND attribution.employee_id IS NOT NULL`, scope.args...).Scan(&result.EmployeeCount); err != nil {
+		return nil, err
+	}
+
+	rows, err := h.owner.service.db.QueryContext(ctx, `
+		SELECT attribution.employee_id,
+		       COALESCE(employee.current_email, employee.email, ''),
+		       employee.department_id,
+		       COUNT(*),
+		       COALESCE(SUM(COALESCE(usage_log.actual_cost, 0)), 0)::text
+		FROM enterprise_usage_attributions AS attribution
+		LEFT JOIN usage_logs AS usage_log ON usage_log.id = attribution.usage_log_id
+		LEFT JOIN enterprise_employees AS employee
+		  ON employee.enterprise_id = attribution.enterprise_id AND employee.id = attribution.employee_id
+		WHERE `+scope.where+` AND attribution.employee_id IS NOT NULL
+		GROUP BY attribution.employee_id, COALESCE(employee.current_email, employee.email, ''), employee.department_id
+		ORDER BY SUM(COALESCE(usage_log.actual_cost, 0)) DESC, attribution.employee_id
+		LIMIT 100`, scope.args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var item WorkbenchEmployeeSummary
+		var departmentID sql.NullInt64
+		if err := rows.Scan(&item.EmployeeID, &item.Email, &departmentID, &item.Requests, &item.UsageCredit); err != nil {
+			return nil, err
+		}
+		item.DepartmentID = nullableInt64(departmentID)
+		item.ConfiguredCredit = "0"
+		item.RemainingCredit = "0"
+		item.OverageCredit = "0"
+		item.Recommendation = ""
+		result.EmployeeSummaries = append(result.EmployeeSummaries, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	trendRows, err := h.owner.service.db.QueryContext(ctx, `
+		SELECT DATE_TRUNC('day', attribution.request_at),
+		       COUNT(*), COALESCE(SUM(COALESCE(usage_log.actual_cost, 0)), 0)::text
+		FROM enterprise_usage_attributions AS attribution
+		LEFT JOIN usage_logs AS usage_log ON usage_log.id = attribution.usage_log_id
+		LEFT JOIN enterprise_employees AS employee
+		  ON employee.enterprise_id = attribution.enterprise_id AND employee.id = attribution.employee_id
+		WHERE `+scope.where+`
+		GROUP BY 1 ORDER BY 1`, scope.args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = trendRows.Close() }()
+	for trendRows.Next() {
+		var point WorkbenchUsageTrendPoint
+		if err := trendRows.Scan(&point.At, &point.Requests, &point.UsageCredit); err != nil {
+			return nil, err
+		}
+		result.UsageTrend = append(result.UsageTrend, point)
+	}
+	return result, trendRows.Err()
+}
+
+func (h *WorkbenchHandler) getSummary(ctx context.Context, enterpriseID int64, q workbenchQuery) (*WorkbenchSummary, error) {
+	billingMode, remainingBalance, err := h.loadEnterpriseBillingSummary(ctx, enterpriseID)
+	if err != nil {
+		return nil, err
+	}
+	if billingMode == "balance" {
+		return h.getBalanceSummary(ctx, enterpriseID, q, remainingBalance)
+	}
+
+	result := &WorkbenchSummary{
+		BillingMode:             "subscription",
 		TotalUsageCredit:        "0",
 		EnterprisePoolLimit:     "0",
 		EnterprisePoolUsed:      "0",
@@ -709,18 +886,30 @@ func buildEmployeeSummaryQuery(scope workbenchSQLScope) string {
 }
 
 func (h *WorkbenchHandler) listUsage(ctx context.Context, enterpriseID int64, q workbenchQuery) ([]WorkbenchUsageRow, int64, error) {
-	var currentWeek *currentEnterpriseWeek
-	if q.WindowAnchor == nil && q.StartAt == nil && q.EndAt == nil {
-		var err error
-		currentWeek, err = h.owner.service.resolveCurrentEnterpriseWeek(ctx, enterpriseID)
-		if err != nil {
-			return nil, 0, err
-		}
-		if currentWeek == nil {
-			return []WorkbenchUsageRow{}, 0, nil
-		}
+	var billingMode string
+	err := h.owner.service.db.QueryRowContext(ctx, `SELECT billing_mode FROM enterprises WHERE id = $1`, enterpriseID).Scan(&billingMode)
+	if errors.Is(err, sql.ErrNoRows) {
+		billingMode = "subscription"
+	} else if err != nil {
+		return nil, 0, err
 	}
-	scope := buildWorkbenchUsageScope(enterpriseID, q, currentWeek)
+
+	var scope workbenchSQLScope
+	if billingMode == "balance" {
+		scope = buildBalanceWorkbenchUsageScope(enterpriseID, q)
+	} else {
+		var currentWeek *currentEnterpriseWeek
+		if q.WindowAnchor == nil && q.StartAt == nil && q.EndAt == nil {
+			currentWeek, err = h.owner.service.resolveCurrentEnterpriseWeek(ctx, enterpriseID)
+			if err != nil {
+				return nil, 0, err
+			}
+			if currentWeek == nil {
+				return []WorkbenchUsageRow{}, 0, nil
+			}
+		}
+		scope = buildWorkbenchUsageScope(enterpriseID, q, currentWeek)
+	}
 	var total int64
 	countQuery := `SELECT COUNT(*) FROM enterprise_usage_attributions AS attribution
 		LEFT JOIN usage_logs AS usage_log ON usage_log.id = attribution.usage_log_id
@@ -733,6 +922,12 @@ func (h *WorkbenchHandler) listUsage(ctx context.Context, enterpriseID int64, q 
 	limitPos := len(scope.args) + 1
 	offsetPos := len(scope.args) + 2
 	args := append(append([]any{}, scope.args...), q.PageSize, (q.Page-1)*q.PageSize)
+	configuredExpr := `COALESCE((` + enterpriseallocation.EffectiveWeeklyAllocationQuery(
+		"attribution.enterprise_id", "attribution.subscription_id", "attribution.employee_id", "attribution.window_anchor",
+	) + `), '0')`
+	if billingMode == "balance" {
+		configuredExpr = `'0'`
+	}
 	rows, err := h.owner.service.db.QueryContext(ctx, fmt.Sprintf(`
 		SELECT attribution.id, attribution.usage_log_id, attribution.employee_id,
 		       COALESCE(employee.current_email, employee.email, ''), employee.department_id,
@@ -743,9 +938,7 @@ func (h *WorkbenchHandler) listUsage(ctx context.Context, enterpriseID int64, q 
 		       attribution.window_type, attribution.window_anchor, attribution.request_at,
 		       attribution.classification, attribution.assignment_generation,
 		       COALESCE(usage_log.actual_cost, 0)::text,
-		       COALESCE((`+enterpriseallocation.EffectiveWeeklyAllocationQuery(
-		"attribution.enterprise_id", "attribution.subscription_id", "attribution.employee_id", "attribution.window_anchor",
-	)+`), '0')
+		       %s
 		FROM enterprise_usage_attributions AS attribution
 		LEFT JOIN usage_logs AS usage_log ON usage_log.id = attribution.usage_log_id
 		LEFT JOIN enterprise_employees AS employee
@@ -753,7 +946,7 @@ func (h *WorkbenchHandler) listUsage(ctx context.Context, enterpriseID int64, q 
 		LEFT JOIN api_keys AS api_key ON api_key.id = attribution.api_key_id
 		WHERE %s
 		ORDER BY attribution.request_at DESC, attribution.id DESC
-		LIMIT $%d OFFSET $%d`, scope.where, limitPos, offsetPos), args...)
+		LIMIT $%d OFFSET $%d`, configuredExpr, scope.where, limitPos, offsetPos), args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -762,14 +955,19 @@ func (h *WorkbenchHandler) listUsage(ctx context.Context, enterpriseID int64, q 
 	for rows.Next() {
 		var item WorkbenchUsageRow
 		var employeeID, departmentID sql.NullInt64
+		var windowAnchor sql.NullTime
 		if err := rows.Scan(&item.AttributionID, &item.UsageLogID, &employeeID, &item.EmployeeEmail,
-			&departmentID, &item.APIKeyID, &item.APIKeyMasked, &item.Model, &item.WindowType, &item.WindowAnchor,
+			&departmentID, &item.APIKeyID, &item.APIKeyMasked, &item.Model, &item.WindowType, &windowAnchor,
 			&item.RequestAt, &item.Classification, &item.AssignmentGeneration, &item.UsageCredit,
 			&item.ConfiguredCredit); err != nil {
 			return nil, 0, err
 		}
 		item.EmployeeID = nullableInt64(employeeID)
 		item.DepartmentID = nullableInt64(departmentID)
+		if windowAnchor.Valid {
+			anchor := windowAnchor.Time
+			item.WindowAnchor = &anchor
+		}
 		items = append(items, item)
 	}
 	return items, total, rows.Err()

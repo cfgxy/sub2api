@@ -221,9 +221,9 @@ func TestPublicBrandHandlerHostIsolationAndUnboundRejection(t *testing.T) {
 	h := NewHandler(svc, nil, nil, nil)
 
 	// Bound host A returns tenant A brand with Vary: Host.
-	mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status`).
+	mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status, billing_mode`).
 		WithArgs("a.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Tenant A", "a.example.com", 10, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Tenant A", "a.example.com", 10, "active", "subscription"))
 	mock.ExpectQuery(`SELECT COALESCE\(NULLIF\(BTRIM\(branding\.enterprise_name\)`).
 		WithArgs(int64(1)).
 		WillReturnRows(getBrandMockRow("品牌A", "Tenant A", "A工作台", "A简介", "A标语", false, "", "neutral", "", "", "", "", 0))
@@ -239,7 +239,7 @@ func TestPublicBrandHandlerHostIsolationAndUnboundRejection(t *testing.T) {
 	require.Contains(t, recA.Body.String(), `"show_copyright":false`)
 
 	// Unbound host returns 401 and leaks zero tenant brand.
-	mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status`).
+	mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status, billing_mode`).
 		WithArgs("unbound.example.com").
 		WillReturnError(sql.ErrNoRows)
 

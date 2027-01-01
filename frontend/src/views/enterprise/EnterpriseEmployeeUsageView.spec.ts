@@ -16,6 +16,9 @@ const { getEmployeeUsage, listEmployeeUsage, getEmployeeUsageTrend } = vi.hoiste
 }))
 
 vi.mock('@/api/enterprise', () => ({
+  onEnterpriseAuthSession: vi.fn(),
+  clearEnterpriseKeyMutationRetryState: vi.fn(),
+  syncEnterpriseAuthSession: vi.fn(),
   enterpriseAPI: { getEmployeeUsage, listEmployeeUsage, getEmployeeUsageTrend },
 }))
 
@@ -221,6 +224,22 @@ describe('EnterpriseEmployeeUsageView', () => {
     // 正向对照：同一断言方式确实能检出已渲染文本，证明下面的负向断言不是空断言
     expect(wrapper.text()).toContain('sk-abc...7890')
     expect(wrapper.text()).not.toContain(platformOnly)
+    wrapper.unmount()
+  })
+
+  it('shows personal balance spending summary without subscription quota errors in balance mode', async () => {
+    getEmployeeUsage.mockResolvedValue({
+      usage: { window_type: 'balance', source_status: 'available', allocation: '0', actual_cost: '4.50', remaining: '0', overage: '0', requests: 7 },
+      enterprise_pool: { source_status: 'unavailable', pool_limit: '0', pool_used: '0', pool_remaining: '0', pool_exhausted: false },
+    })
+    const wrapper = mount(EnterpriseEmployeeUsageView)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="usage-balance-summary"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('4.50')
+    expect(wrapper.text()).toContain('7')
+    expect(wrapper.text()).not.toContain('当前没有可核验的订阅窗口')
+    expect(wrapper.text()).not.toContain('企业总池来源暂不可用')
     wrapper.unmount()
   })
 })

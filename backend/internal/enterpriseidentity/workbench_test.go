@@ -11,6 +11,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func expectSubscriptionBillingMode(mock sqlmock.Sqlmock, enterpriseID int64) {
+	mock.ExpectQuery(`(?s)SELECT billing_mode,.*FROM enterprises\s+WHERE id = \$1`).
+		WithArgs(enterpriseID).
+		WillReturnRows(sqlmock.NewRows([]string{"billing_mode", "remaining_balance"}).AddRow("subscription", nil))
+}
+
 func expectCurrentEnterpriseWeek(mock sqlmock.Sqlmock, enterpriseID, subscriptionID int64, anchor time.Time) {
 	expectCurrentEnterpriseWeekWithDates(mock, enterpriseID, subscriptionID, anchor, anchor.Add(-7*24*time.Hour), anchor.Add(30*24*time.Hour))
 }
@@ -72,6 +78,127 @@ func TestParseWorkbenchQueryRejectsInvalidWindowAndRange(t *testing.T) {
 	}
 }
 
+func TestParseWorkbenchQueryAcceptsBalanceWindow(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.GET("/", func(c *gin.Context) {
+		query, ok := parseWorkbenchQuery(c, true)
+		require.True(t, ok)
+		require.Equal(t, "balance", query.WindowType)
+	})
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/?window_type=balance", nil))
+}
+
+func TestWorkbenchBalanceSummaryAndUsageWithNullWindowAnchor(t *testing.T) {
+	service, mock := newMockService(t)
+	handler := &WorkbenchHandler{owner: &Handler{service: service}}
+	now := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+
+	mock.ExpectQuery(`(?s)SELECT billing_mode,.*FROM enterprises\s+WHERE id = \$1`).
+		WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"billing_mode", "remaining_balance"}).AddRow("balance", "8.75000000"))
+	mock.ExpectQuery(`SELECT COALESCE\(SUM\(COALESCE\(usage_log\.actual_cost, 0\)\), 0\)::text, COUNT\(\*\)`).
+		WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"total_usage_credit", "total_requests"}).AddRow("1.25000000", int64(2)))
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM enterprise_employees`).
+		WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(3)))
+	mock.ExpectQuery(`SELECT COUNT\(DISTINCT attribution\.employee_id\)`).
+		WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))
+	mock.ExpectQuery(`(?s)SELECT attribution\.employee_id,.*GROUP BY attribution\.employee_id`).
+		WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"employee_id", "email", "department_id", "requests", "usage_credit"}).
+			AddRow(int64(22), "staff@example.com", nil, int64(2), "1.25000000"))
+	mock.ExpectQuery(`SELECT DATE_TRUNC\('day', attribution\.request_at\)`).
+		WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"at", "requests", "usage_credit"}).
+			AddRow(now, int64(2), "1.25000000"))
+
+	summary, err := handler.getSummary(t.Context(), 7, workbenchQuery{WindowType: "balance"})
+	require.NoError(t, err)
+	require.Equal(t, "balance", summary.BillingMode)
+	require.NotNil(t, summary.RemainingBalance)
+	require.Equal(t, "8.75000000", *summary.RemainingBalance)
+	require.Equal(t, "available", summary.PoolSourceStatus)
+	require.False(t, summary.EnterprisePoolExhausted)
+	require.Nil(t, summary.SubscriptionID)
+	require.Nil(t, summary.WeeklyResetAt)
+	require.Len(t, summary.EmployeeSummaries, 1)
+	require.Equal(t, "1.25000000", summary.EmployeeSummaries[0].UsageCredit)
+
+	mock.ExpectQuery(`SELECT billing_mode FROM enterprises WHERE id = \$1`).
+		WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"billing_mode"}).AddRow("balance"))
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM enterprise_usage_attributions AS attribution`).
+		WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))
+	mock.ExpectQuery(`(?s)SELECT attribution\.id, attribution\.usage_log_id.*FROM enterprise_usage_attributions`).
+		WithArgs(int64(7), 20, 0).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "usage_log_id", "employee_id", "email", "department_id",
+			"api_key_id", "masked_key", "model", "window_type", "window_anchor",
+			"request_at", "classification", "generation", "actual_cost", "configured_credit",
+		}).AddRow(int64(1), int64(10), int64(22), "staff@example.com", nil,
+			int64(5), "sk-abc...1234", "gpt-4o", "balance", nil,
+			now, "employee", int64(1), "1.25000000", "0"))
+
+	items, total, err := handler.listUsage(t.Context(), 7, workbenchQuery{WindowType: "balance", Page: 1, PageSize: 20})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), total)
+	require.Len(t, items, 1)
+	require.Nil(t, items[0].WindowAnchor)
+	require.Equal(t, "balance", items[0].WindowType)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestWorkbenchBalanceSummaryZeroAndMissingBalance(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		balance   any
+		wantStat  string
+		wantExh   bool
+		wantNil   bool
+	}{
+		{name: "zero balance", balance: "0", wantStat: "available", wantExh: true, wantNil: false},
+		{name: "missing balance", balance: nil, wantStat: "unavailable", wantExh: false, wantNil: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service, mock := newMockService(t)
+			handler := &WorkbenchHandler{owner: &Handler{service: service}}
+			mock.ExpectQuery(`(?s)SELECT billing_mode,.*FROM enterprises\s+WHERE id = \$1`).
+				WithArgs(int64(7)).
+				WillReturnRows(sqlmock.NewRows([]string{"billing_mode", "remaining_balance"}).AddRow("balance", tc.balance))
+			mock.ExpectQuery(`SELECT COALESCE\(SUM\(COALESCE\(usage_log\.actual_cost, 0\)\), 0\)::text, COUNT\(\*\)`).
+				WithArgs(int64(7)).
+				WillReturnRows(sqlmock.NewRows([]string{"total_usage_credit", "total_requests"}).AddRow("0", int64(0)))
+			mock.ExpectQuery(`SELECT COUNT\(\*\) FROM enterprise_employees`).
+				WithArgs(int64(7)).
+				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))
+			mock.ExpectQuery(`SELECT COUNT\(DISTINCT attribution\.employee_id\)`).
+				WithArgs(int64(7)).
+				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(0)))
+			mock.ExpectQuery(`(?s)SELECT attribution\.employee_id,.*GROUP BY attribution\.employee_id`).
+				WithArgs(int64(7)).
+				WillReturnRows(sqlmock.NewRows([]string{"employee_id", "email", "department_id", "requests", "usage_credit"}))
+			mock.ExpectQuery(`SELECT DATE_TRUNC\('day', attribution\.request_at\)`).
+				WithArgs(int64(7)).
+				WillReturnRows(sqlmock.NewRows([]string{"at", "requests", "usage_credit"}))
+
+			summary, err := handler.getSummary(t.Context(), 7, workbenchQuery{})
+			require.NoError(t, err)
+			require.Equal(t, tc.wantStat, summary.PoolSourceStatus)
+			require.Equal(t, tc.wantExh, summary.EnterprisePoolExhausted)
+			if tc.wantNil {
+				require.Nil(t, summary.RemainingBalance)
+			} else {
+				require.NotNil(t, summary.RemainingBalance)
+			}
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
 func TestSanitizeAuditPayloadRemovesSensitiveFields(t *testing.T) {
 	payload := sanitizeAuditPayload([]byte(`{"api_key_id":7,"masked_key":"sk-abc...1234","password":"hidden","session_id":"hidden","nested":{"token":"hidden"}}`))
 	require.Equal(t, float64(7), payload["api_key_id"])
@@ -102,6 +229,7 @@ func TestGetSummaryMarksOverageRecommendationByNumericSemantics(t *testing.T) {
 	service, mock := newMockService(t)
 	handler := &WorkbenchHandler{owner: &Handler{service: service}}
 	anchor := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
+	expectSubscriptionBillingMode(mock, 7)
 	expectCurrentEnterpriseWeek(mock, 7, 55, anchor)
 
 	mock.ExpectQuery(`SELECT COALESCE\(SUM\(COALESCE\(usage_log\.actual_cost, 0\)\), 0\)::text, COUNT\(\*\)`).
@@ -146,6 +274,7 @@ func TestGetSummaryUsesCanonicalWindowAndScansDecimalCredit(t *testing.T) {
 	handler := &WorkbenchHandler{owner: &Handler{service: service}}
 	anchor := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
 	service.now = func() time.Time { return anchor.Add(time.Hour) }
+	expectSubscriptionBillingMode(mock, 7)
 	expectCurrentEnterpriseWeek(mock, 7, 55, anchor)
 
 	mock.ExpectQuery(`SELECT COALESCE\(SUM\(COALESCE\(usage_log\.actual_cost, 0\)\), 0\)::text, COUNT\(\*\)`).
@@ -210,6 +339,7 @@ func TestGetSummaryOmitsWeeklyResetAtWhenSubscriptionExpiresAtResetBoundary(t *t
 	anchor := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
 	expiresAt := anchor.Add(7 * 24 * time.Hour)
 	service.now = func() time.Time { return anchor.Add(time.Hour) }
+	expectSubscriptionBillingMode(mock, 7)
 	expectCurrentEnterpriseWeekWithDates(mock, 7, 55, anchor, anchor.Add(-7*24*time.Hour), expiresAt)
 
 	mock.ExpectQuery(`SELECT COALESCE\(SUM\(COALESCE\(usage_log\.actual_cost, 0\)\), 0\)::text, COUNT\(\*\)`).
@@ -255,6 +385,7 @@ func TestGetSummaryIncludesEmployeeWithAllocationAndNoUsage(t *testing.T) {
 	service, mock := newMockService(t)
 	handler := &WorkbenchHandler{owner: &Handler{service: service}}
 	anchor := time.Date(2026, 11, 19, 3, 26, 46, 0, time.UTC)
+	expectSubscriptionBillingMode(mock, 9)
 	expectCurrentEnterpriseWeek(mock, 9, 21, anchor)
 
 	mock.ExpectQuery(`SELECT COALESCE\(SUM\(COALESCE\(usage_log\.actual_cost, 0\)\), 0\)::text, COUNT\(\*\)`).
@@ -298,6 +429,7 @@ func TestGetSummaryIncludesEmployeeWithAllocationAndNoUsage(t *testing.T) {
 func TestGetSummarySurfacesScheduledSubscription(t *testing.T) {
 	service, mock := newMockService(t)
 	handler := &WorkbenchHandler{owner: &Handler{service: service}}
+	expectSubscriptionBillingMode(mock, 7)
 	mock.ExpectQuery(`SELECT enterprise_subscription\.id, upstream_subscription\.weekly_window_start`).
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "weekly_window_start"}))
@@ -318,6 +450,7 @@ func TestGetSummarySurfacesScheduledSubscription(t *testing.T) {
 func TestGetSummaryReportsExpiredSubscriptionWithoutReusingItsPool(t *testing.T) {
 	service, mock := newMockService(t)
 	expiresAt := time.Date(2026, 11, 26, 10, 30, 0, 0, time.UTC)
+	expectSubscriptionBillingMode(mock, 7)
 	mock.ExpectQuery(`SELECT enterprise_subscription\.id, upstream_subscription\.weekly_window_start`).
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "weekly_window_start", "starts_at", "expires_at"}))
@@ -411,6 +544,9 @@ func TestListUsageFiltersByModel(t *testing.T) {
 	handler := &WorkbenchHandler{owner: &Handler{service: service}}
 	query := workbenchQuery{Page: 1, PageSize: 20, Model: "gpt-4o"}
 	anchor := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
+	mock.ExpectQuery(`SELECT billing_mode FROM enterprises WHERE id = \$1`).
+		WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"billing_mode"}).AddRow("subscription"))
 	expectCurrentEnterpriseWeek(mock, 7, 55, anchor)
 
 	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM enterprise_usage_attributions AS attribution.*usage_log\.model = \$2`).

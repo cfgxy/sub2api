@@ -87,6 +87,17 @@
               />
               <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.create.seatsDescription') }}</p>
             </div>
+            <div data-testid="enterprise-create-billing-mode">
+              <Select
+                v-model="form.billing_mode"
+                :label="t('admin.enterprise.create.billingModeLabel')"
+                :options="[
+                  { value: 'subscription', label: t('admin.enterprise.create.billingModeSubscription') },
+                  { value: 'balance', label: t('admin.enterprise.create.billingModeBalance') },
+                ]"
+              />
+              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.create.billingModeDescription') }}</p>
+            </div>
             <div data-testid="enterprise-create-account">
               <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-dark-200">
                 {{ t('admin.enterprise.create.dedicatedAccount') }}
@@ -120,17 +131,6 @@
             >
               {{ errors.dedicated_upstream_user_id }}
             </p>
-            <div data-testid="enterprise-create-billing-mode">
-              <Select
-                v-model="form.billing_mode"
-                :label="t('admin.enterprise.create.billingModeLabel')"
-                :options="[
-                  { value: 'subscription', label: t('admin.enterprise.create.billingModeSubscription') },
-                  { value: 'balance', label: t('admin.enterprise.create.billingModeBalance') },
-                ]"
-              />
-              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.create.billingModeDescription') }}</p>
-            </div>
           </section>
 
           <section class="card-body space-y-4 border-b border-gray-200 dark:border-dark-700">

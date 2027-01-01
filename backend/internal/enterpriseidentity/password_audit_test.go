@@ -13,7 +13,7 @@ func TestRequestResetAuditsEquivalentResponseWithoutIdentityDisclosure(t *testin
 	svc, mock := newMockService(t)
 	ctx := WithAuditActor(context.Background(), "enterprise_public")
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectQuery("SELECT id, current_email FROM enterprise_employees").WithArgs(int64(1), "missing@example.com").WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec(`INSERT INTO enterprise_audit_events`).WithArgs(int64(1), "password.reset_requested", "employee", nil, sqlmock.AnyArg(), "enterprise_public").WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -25,7 +25,7 @@ func TestResetPasswordAuditsInvalidTokenWithoutPersistingToken(t *testing.T) {
 	svc, mock := newMockService(t)
 	ctx := WithAuditActor(context.Background(), "enterprise_public")
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT reset.id, reset.employee_id.*enterprise_password_reset_tokens").WithArgs(int64(1), tokenHash("bad-token")).WillReturnError(sql.ErrNoRows)
 	mock.ExpectRollback()
@@ -39,7 +39,7 @@ func TestResetPasswordAuditsWeakPasswordForResolvedEnterprise(t *testing.T) {
 	svc, mock := newMockService(t)
 	ctx := WithAuditActor(context.Background(), "enterprise_public")
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectExec(`INSERT INTO enterprise_audit_events`).WithArgs(int64(1), "password.reset", "employee", nil, sqlmock.AnyArg(), "enterprise_public").WillReturnResult(sqlmock.NewResult(1, 1))
 
 	err := svc.ResetPassword(ctx, "acme.example.com", "one-time-token", "short")

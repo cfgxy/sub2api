@@ -9,6 +9,7 @@ export interface EnterpriseAuthSnapshot {
   authenticated: boolean
   role?: EnterpriseRole
   forcePasswordChange: boolean
+  billingMode?: 'subscription' | 'balance'
 }
 
 export function enterpriseHome(role?: EnterpriseRole): string {
@@ -40,5 +41,8 @@ export function resolveEnterpriseNavigation(meta: EnterpriseRouteAccess, path: s
   if (auth.forcePasswordChange && path !== '/enterprise/change-password') return '/enterprise/change-password'
   if (!auth.forcePasswordChange && path === '/enterprise/change-password') return enterpriseHome(auth.role)
   if (meta.enterpriseRole === 'admin' && auth.role !== 'enterprise_admin') return '/enterprise/sessions'
+  if (auth.billingMode === 'balance' && (path === '/enterprise/admin/allocation' || path === '/enterprise/admin/allocation-settings')) {
+    return '/enterprise/admin/workbench'
+  }
   return null
 }

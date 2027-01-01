@@ -17,7 +17,7 @@
           部分数据源暂时不可用：{{ sourceIssueText }}
         </div>
         <div class="card grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Select v-model="filters.window_type" :options="windowOptions" aria-label="统计窗口" @update:model-value="applyFilters" />
+          <Select v-if="!isBalanceMode" v-model="filters.window_type" :options="windowOptions" aria-label="统计窗口" @update:model-value="applyFilters" />
           <Select v-model="filters.department_id" :options="departmentOptions" placeholder="部门" aria-label="部门" clearable @update:model-value="applyFilters" />
           <Select v-model="filters.employee_id" :options="employeeOptions" placeholder="员工" aria-label="员工" clearable @update:model-value="applyFilters" />
           <input v-model="filters.model" class="input" placeholder="模型" aria-label="模型" @keyup.enter="applyFilters" />
@@ -35,7 +35,33 @@
           <EmptyState icon="exclamationTriangle" title="汇总与趋势数据源不可用" action-text="重试" @action="load" />
         </section>
         <template v-else>
-          <section class="grid grid-cols-1 gap-3 px-4 pt-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="企业额度概览">
+          <section v-if="isBalanceMode" class="grid grid-cols-1 gap-3 px-4 pt-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="企业充值型消费概览" data-testid="admin-usage-balance-overview">
+            <div class="card p-4">
+              <p class="text-xs text-gray-500 dark:text-dark-400">企业剩余余额</p>
+              <p class="mt-2 text-xl font-bold tabular-nums" :class="balanceExhausted ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'">
+                {{ summary?.remaining_balance != null ? `$${summary.remaining_balance}` : '—' }}
+              </p>
+              <p class="mt-1 text-xs" :class="balanceExhausted ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'">
+                {{ balanceExhausted ? '余额已耗尽，请联系平台充值' : summary?.remaining_balance != null ? '专属主账号实时余额' : '暂无法获取余额' }}
+              </p>
+            </div>
+            <div class="card p-4">
+              <p class="text-xs text-gray-500 dark:text-dark-400">筛选范围消费金额</p>
+              <p class="mt-2 text-xl font-bold tabular-nums text-gray-900 dark:text-white">{{ formatEnterpriseAmount(summary?.total_usage_credit) }}</p>
+              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">实际费用汇总</p>
+            </div>
+            <div class="card p-4">
+              <p class="text-xs text-gray-500 dark:text-dark-400">筛选范围请求数</p>
+              <p class="mt-2 text-xl font-bold tabular-nums text-gray-900 dark:text-white">{{ summary?.total_requests ?? 0 }}</p>
+              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">按当前筛选条件统计</p>
+            </div>
+            <div class="card p-4">
+              <p class="text-xs text-gray-500 dark:text-dark-400">有消费员工数</p>
+              <p class="mt-2 text-xl font-bold tabular-nums text-gray-900 dark:text-white">{{ summary?.employee_count ?? 0 }}</p>
+              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">在职员工 {{ summary?.active_employee_count ?? 0 }} 名</p>
+            </div>
+          </section>
+          <section v-else class="grid grid-cols-1 gap-3 px-4 pt-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="企业额度概览">
             <div class="card p-4"><p class="text-xs text-gray-500 dark:text-dark-400">{{ terms.pool }}</p><p class="mt-2 text-xl font-bold text-gray-900 dark:text-white">{{ formatEnterpriseAmount(summary?.enterprise_pool_limit) }}</p><p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ poolSourceLabel }}</p></div>
             <div class="card p-4"><p class="text-xs text-gray-500 dark:text-dark-400">总池{{ terms.remaining }}</p><p class="mt-2 text-xl font-bold text-gray-900 dark:text-white">{{ formatEnterpriseAmount(summary?.enterprise_pool_remaining) }}</p><p v-if="summary?.enterprise_pool_exhausted" class="mt-1 text-xs text-red-600 dark:text-red-400">总池已耗尽</p></div>
             <div class="card p-4"><p class="text-xs text-gray-500 dark:text-dark-400">总池已用额度</p><p class="mt-2 text-xl font-bold text-gray-900 dark:text-white">{{ formatEnterpriseAmount(summary?.enterprise_pool_used) }}</p><p class="mt-1 text-xs text-gray-500 dark:text-dark-400">上游订阅权威实际已用额度</p></div>
@@ -51,8 +77,14 @@
               <h3 class="mb-3 text-sm font-semibold text-gray-900 dark:text-white">员工排名（Top 8）</h3>
               <div v-if="topEmployees.length" class="space-y-3">
                 <div v-for="item in topEmployees" :key="item.employee_id" class="min-w-0 border-b border-gray-200 pb-2 text-sm dark:border-dark-700">
-                  <div class="flex flex-wrap justify-between gap-2"><span class="break-all font-medium text-gray-900 dark:text-white">{{ item.email }}</span><span class="text-gray-500 dark:text-dark-400">{{ formatEnterpriseAmount(item.usage_credit) }} / {{ formatEnterpriseAmount(item.configured_credit) }}</span></div>
-                  <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ terms.remaining }} {{ formatEnterpriseAmount(item.remaining_credit) }}<span v-if="Number(item.overage_credit) > 0" class="ml-2 text-red-600 dark:text-red-400">{{ terms.overage }} {{ formatEnterpriseAmount(item.overage_credit) }}</span></p>
+                  <template v-if="isBalanceMode">
+                    <div class="flex flex-wrap justify-between gap-2"><span class="break-all font-medium text-gray-900 dark:text-white">{{ item.email }}</span><span class="tabular-nums text-gray-900 dark:text-white">{{ formatEnterpriseAmount(item.usage_credit) }}</span></div>
+                    <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ item.requests }} 次请求</p>
+                  </template>
+                  <template v-else>
+                    <div class="flex flex-wrap justify-between gap-2"><span class="break-all font-medium text-gray-900 dark:text-white">{{ item.email }}</span><span class="text-gray-500 dark:text-dark-400">{{ formatEnterpriseAmount(item.usage_credit) }} / {{ formatEnterpriseAmount(item.configured_credit) }}</span></div>
+                    <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ terms.remaining }} {{ formatEnterpriseAmount(item.remaining_credit) }}<span v-if="Number(item.overage_credit) > 0" class="ml-2 text-red-600 dark:text-red-400">{{ terms.overage }} {{ formatEnterpriseAmount(item.overage_credit) }}</span></p>
+                  </template>
                 </div>
               </div>
               <EmptyState v-else title="当前筛选条件暂无员工用量" />
@@ -93,6 +125,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import EnterpriseUsageTrendChart from '@/components/charts/EnterpriseUsageTrendChart.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
+import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
 import { enterpriseAPI } from '@/api/enterprise'
 import { formatEnterpriseAmount } from '@/utils/enterpriseAmounts'
 import { sourceStatusLabel, windowTypeLabel } from '@/utils/enterpriseDisplay'
@@ -102,8 +135,18 @@ import type { EnterpriseDepartment, EnterpriseEmployee, EnterprisePaginated, Ent
 type SourceState = 'loading' | 'ready' | 'unavailable'
 const { t } = useI18n()
 const appStore = useAppStore()
+const auth = useEnterpriseAuthStore()
 const terms = computed(() => ({ pool: t('admin.enterprise.terms.pool'), remaining: t('admin.enterprise.terms.remaining'), overage: t('admin.enterprise.terms.overage'), allocation: t('admin.enterprise.terms.allocation'), actualCost: t('admin.enterprise.terms.actualCost') }))
-const columns = computed<Column[]>(() => [
+const summary = ref<EnterpriseWorkbenchSummary>()
+const isBalanceMode = computed(() => summary.value?.billing_mode === 'balance' || auth.isBalanceMode)
+const balanceExhausted = computed(() => {
+  if (summary.value?.remaining_balance == null) return false
+  return summary.value?.enterprise_pool_exhausted === true || Number(summary.value.remaining_balance) <= 0
+})
+const columns = computed<Column[]>(() => isBalanceMode.value ? [
+  { key: 'request_at', label: '请求时间' }, { key: 'employee_email', label: '员工邮箱' }, { key: 'api_key_masked', label: 'Key' },
+  { key: 'model', label: '模型' }, { key: 'usage_credit', label: terms.value.actualCost }, { key: 'classification', label: '归属' }
+] : [
   { key: 'request_at', label: '请求时间' }, { key: 'employee_email', label: '员工邮箱' }, { key: 'api_key_masked', label: 'Key' },
   { key: 'model', label: '模型' }, { key: 'window_type', label: '窗口' }, { key: 'usage_credit', label: terms.value.actualCost },
   { key: 'configured_credit', label: terms.value.allocation }, { key: 'classification', label: '归属' }
@@ -112,10 +155,9 @@ const windowOptions = [{ value: 'week', label: '按周' }]
 const departments = ref<EnterpriseDepartment[]>([]), employees = ref<EnterpriseEmployee[]>([])
 const departmentOptions = computed(() => departments.value.map(item => ({ value: item.id, label: item.name })))
 const employeeOptions = computed(() => employees.value.map(item => ({ value: item.id, label: item.email })))
-const summary = ref<EnterpriseWorkbenchSummary>()
 const emptyPage = (): EnterprisePaginated<EnterpriseWorkbenchUsageRow> => ({ items: [], total: 0, page: 1, page_size: 20, pages: 1 })
 const usage = reactive(emptyPage())
-const filters = reactive<{ department_id?: number; employee_id?: number; model?: string; window_type: string }>({ window_type: 'week' })
+const filters = reactive<{ department_id?: number; employee_id?: number; model?: string; window_type: string }>({ window_type: auth.isBalanceMode ? 'balance' : 'week' })
 const startAt = ref(''), endAt = ref('')
 const sourceStates = reactive({ summary: 'loading' as SourceState, usage: 'loading' as SourceState, directories: 'loading' as SourceState })
 const loading = ref(false), usageLoading = ref(false), usagePage = ref(1), pageSize = ref(20)
@@ -128,14 +170,21 @@ const trendLabels = computed(() => (summary.value?.usage_trend || []).map(item =
 const trendValues = computed(() => (summary.value?.usage_trend || []).map(item => item.requests))
 const formatDate = (value: string) => new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 const params = (page?: number): Record<string, string | number> => Object.fromEntries(Object.entries({
-  ...filters, start_at: startAt.value ? new Date(startAt.value).toISOString() : undefined,
+  ...filters,
+  window_type: isBalanceMode.value ? 'balance' : filters.window_type,
+  start_at: startAt.value ? new Date(startAt.value).toISOString() : undefined,
   end_at: endAt.value ? new Date(endAt.value).toISOString() : undefined, page, page_size: pageSize.value
 }).filter(([, value]) => value !== undefined && value !== '')) as Record<string, string | number>
 
 async function loadSummary() {
   summary.value = undefined
   sourceStates.summary = 'loading'
-  try { summary.value = await enterpriseAPI.getWorkbenchSummary(params(), { suppressUnavailableRedirect: true }); sourceStates.summary = 'ready' }
+  try {
+    summary.value = await enterpriseAPI.getWorkbenchSummary(params(), { suppressUnavailableRedirect: true })
+    auth.syncBillingMode(summary.value?.billing_mode)
+    if (summary.value?.billing_mode === 'balance') filters.window_type = 'balance'
+    sourceStates.summary = 'ready'
+  }
   catch { sourceStates.summary = 'unavailable' }
 }
 async function loadUsage() {
