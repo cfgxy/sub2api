@@ -89,6 +89,21 @@ func TestInflightReservation_ConcurrentAdmitsOnlyWhatBalanceCovers(t *testing.T)
 	release()
 }
 
+func TestEnterpriseStrictBalanceReservationRejectsOversizedFirstRequest(t *testing.T) {
+	_, cache, _ := newInflightTestEnv(t, true, 60)
+	allowed, _, err := cache.ReserveInflightBalanceStrict(t.Context(), 42, "oversized", 1.01, 1, time.Minute)
+	require.NoError(t, err)
+	require.False(t, allowed)
+	require.Zero(t, inflightCount(t, cache, 42))
+	allowed, _, err = cache.ReserveInflightBalanceStrict(t.Context(), 42, "fits", 1, 1, time.Minute)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	allowed, pending, err := cache.ReserveInflightBalanceStrict(t.Context(), 42, "concurrent", 0.01, 1, time.Minute)
+	require.NoError(t, err)
+	require.False(t, allowed)
+	require.Equal(t, 1.0, pending)
+}
+
 func TestInflightReservation_FirstRequestAlwaysAdmitted(t *testing.T) {
 	_, cache, svc := newInflightTestEnv(t, true, 60)
 	ctx := context.Background()

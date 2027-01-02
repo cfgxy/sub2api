@@ -78,7 +78,10 @@
               <div v-if="topEmployees.length" class="space-y-3">
                 <div v-for="item in topEmployees" :key="item.employee_id" class="min-w-0 border-b border-gray-200 pb-2 text-sm dark:border-dark-700">
                   <template v-if="isBalanceMode">
-                    <div class="flex flex-wrap justify-between gap-2"><span class="break-all font-medium text-gray-900 dark:text-white">{{ item.email }}</span><span class="tabular-nums text-gray-900 dark:text-white">{{ formatEnterpriseAmount(item.usage_credit) }}</span></div>
+                    <p class="break-all font-medium text-gray-900 dark:text-white">{{ item.email }}</p>
+                    <dl class="mt-2 grid grid-cols-2 gap-2">
+                      <EnterpriseBalanceMetrics v-bind="{ allocation: item.configured_credit, used: item.usage_credit, remaining: item.remaining_credit, overage: item.overage_credit }" />
+                    </dl>
                     <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ item.requests }} 次请求</p>
                   </template>
                   <template v-else>
@@ -129,6 +132,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
 import { enterpriseAPI } from '@/api/enterprise'
+import EnterpriseBalanceMetrics from '@/components/enterprise/EnterpriseBalanceMetrics.vue'
 import { formatEnterpriseAmount, formatEnterpriseCurrencyOrDash } from '@/utils/enterpriseAmounts'
 import { sourceStatusLabel, windowTypeLabel } from '@/utils/enterpriseDisplay'
 import type { Column } from '@/components/common/types'
@@ -147,7 +151,7 @@ const balanceExhausted = computed(() => {
 })
 const columns = computed<Column[]>(() => isBalanceMode.value ? [
   { key: 'request_at', label: '请求时间' }, { key: 'employee_email', label: '员工邮箱' }, { key: 'api_key_masked', label: 'Key' },
-  { key: 'model', label: '模型' }, { key: 'usage_credit', label: terms.value.actualCost }, { key: 'classification', label: '归属' }
+  { key: 'model', label: '模型' }, { key: 'usage_credit', label: terms.value.actualCost }, { key: 'configured_credit', label: terms.value.allocation }, { key: 'classification', label: '归属' }
 ] : [
   { key: 'request_at', label: '请求时间' }, { key: 'employee_email', label: '员工邮箱' }, { key: 'api_key_masked', label: 'Key' },
   { key: 'model', label: '模型' }, { key: 'window_type', label: '窗口' }, { key: 'usage_credit', label: terms.value.actualCost },

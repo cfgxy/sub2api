@@ -41,5 +41,26 @@ CREATE TRIGGER trg_enterprise_balance_allocation_revisions_immutable
 BEFORE UPDATE OR DELETE ON enterprise_balance_allocation_revisions
 FOR EACH ROW EXECUTE FUNCTION reject_enterprise_balance_allocation_mutation();
 
+-- Usage logs are pruned independently of enterprise attribution history.
+-- Keep a monetary snapshot on balance rows so cumulative allocations do not reset.
+ALTER TABLE enterprise_usage_attributions ADD COLUMN balance_actual_cost NUMERIC;
+
+UPDATE enterprise_usage_attributions a SET balance_actual_cost = l.actual_cost
+FROM usage_logs l
+WHERE a.window_type = 'balance' AND a.usage_log_id = l.id;
+
+CREATE FUNCTION snapshot_enterprise_balance_actual_cost() RETURNS trigger AS $$
+BEGIN
+    IF NEW.window_type = 'balance' THEN
+        SELECT actual_cost INTO NEW.balance_actual_cost FROM usage_logs WHERE id = NEW.usage_log_id;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_enterprise_balance_actual_cost
+BEFORE INSERT ON enterprise_usage_attributions
+FOR EACH ROW EXECUTE FUNCTION snapshot_enterprise_balance_actual_cost();
+
 CREATE INDEX idx_enterprise_employee_balance_usage ON enterprise_usage_attributions (enterprise_id, employee_id)
     WHERE window_type = 'balance' AND classification = 'employee';

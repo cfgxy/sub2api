@@ -42,10 +42,7 @@
           <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.home.balanceHint') }}</p>
         </div>
         <dl class="grid grid-cols-2 gap-x-6 gap-y-4 sm:max-w-md">
-          <div>
-            <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.home.balanceActualCost') }}</dt>
-            <dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ formatEnterpriseAmount(usage?.actual_cost) }}</dd>
-          </div>
+          <EnterpriseBalanceMetrics v-bind="{ allocation: usage?.allocation, used: usage?.actual_cost, remaining: usage?.remaining, overage: usage?.overage }" />
           <div>
             <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.common.requests') }}</dt>
             <dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ usage?.requests ?? 0 }}</dd>
@@ -236,6 +233,7 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import type { Column } from '@/components/common/types'
 import { enterpriseAPI } from '@/api/enterprise'
 import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
+import EnterpriseBalanceMetrics from '@/components/enterprise/EnterpriseBalanceMetrics.vue'
 import { formatEnterpriseAmount } from '@/utils/enterpriseAmounts'
 import { keyStatusLabel } from '@/utils/enterpriseDisplay'
 import { formatDate } from '@/utils/format'

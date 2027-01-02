@@ -44,11 +44,12 @@ type UsageBillingCommand struct {
 	ImageCount          int
 	MediaType           string
 
-	BalanceCost         float64
-	SubscriptionCost    float64
-	APIKeyQuotaCost     float64
-	APIKeyRateLimitCost float64
-	AccountQuotaCost    float64
+	BalanceCost              float64
+	DisallowBalanceOverdraft bool
+	SubscriptionCost         float64
+	APIKeyQuotaCost          float64
+	APIKeyRateLimitCost      float64
+	AccountQuotaCost         float64
 
 	// EnterpriseEmployeeReservation means APIKeyRateLimitCost is settled in a
 	// separate employee reservation transaction after the core billing commit.

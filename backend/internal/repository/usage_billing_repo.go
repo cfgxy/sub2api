@@ -741,7 +741,7 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 	}
 
 	if cmd.BalanceCost > 0 {
-		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
+		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost, cmd.DisallowBalanceOverdraft)
 		if err != nil {
 			return err
 		}
@@ -868,7 +868,7 @@ func incrementUsageBillingSubscription(ctx context.Context, tx *sql.Tx, subscrip
 	return service.ErrSubscriptionNotFound
 }
 
-func deductUsageBillingBalance(ctx context.Context, tx *sql.Tx, userID int64, amount float64) (float64, bool, error) {
+func deductUsageBillingBalance(ctx context.Context, tx *sql.Tx, userID int64, amount float64, disallowOverdraft ...bool) (float64, bool, error) {
 	var newBalance float64
 	err := tx.QueryRowContext(ctx, `
 		UPDATE users
@@ -884,13 +884,15 @@ func deductUsageBillingBalance(ctx context.Context, tx *sql.Tx, userID int64, am
 		return 0, false, err
 	}
 
-	err = tx.QueryRowContext(ctx, `
-		UPDATE users
-		SET balance = balance - $1,
-			updated_at = NOW()
-		WHERE id = $2 AND deleted_at IS NULL
-		RETURNING balance
-	`, amount, userID).Scan(&newBalance)
+	const overdraftSQL = `UPDATE users SET balance = balance - $1, updated_at = NOW()
+		WHERE id = $2 AND deleted_at IS NULL RETURNING balance`
+	const clampedSQL = `UPDATE users SET balance = GREATEST(balance - $1, 0), updated_at = NOW()
+		WHERE id = $2 AND deleted_at IS NULL RETURNING balance`
+	query := overdraftSQL
+	if len(disallowOverdraft) != 0 && disallowOverdraft[0] {
+		query = clampedSQL
+	}
+	err = tx.QueryRowContext(ctx, query, amount, userID).Scan(&newBalance)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, service.ErrUserNotFound
 	}

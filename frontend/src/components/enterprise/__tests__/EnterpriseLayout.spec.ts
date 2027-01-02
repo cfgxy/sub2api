@@ -267,11 +267,11 @@ describe('EnterpriseLayout（L1 外壳重制）', () => {
     expect(wrapper.get('h1').text()).toBe('个人概览')
   })
 
-  it('充值型管理员隐藏额度分配与系统设置超额策略入口，保留部门与品牌', async () => {
+  it('充值型管理员可调整员工金额，但不显示系统设置超额策略入口', async () => {
     const { wrapper, auth } = mountShell('enterprise_admin')
     auth.principal = { ...auth.principal!, billing_mode: 'balance' }
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('a[href="/enterprise/admin/allocation"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/enterprise/admin/allocation"]').exists()).toBe(true)
     await wrapper.get('[data-testid="system-settings-menu-toggle"]').trigger('click')
     expect(wrapper.find('a[href="/enterprise/admin/departments"]').exists()).toBe(true)
     expect(wrapper.find('a[href="/enterprise/admin/brand"]').exists()).toBe(true)

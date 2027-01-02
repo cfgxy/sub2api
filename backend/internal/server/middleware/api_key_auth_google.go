@@ -147,6 +147,9 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 			if finalizeErr := finalizeEnterpriseAttributionGoogle(c, apiKeyService, apiKey, apiKeyString, nil); finalizeErr != nil {
 				return
 			}
+			if !skipBilling && rejectEnterpriseBalance(c, apiKey, cfg, true) {
+				return
+			}
 			if !skipBilling && enterpriseEmployeeWeeklyAllocationExceeded(apiKey, cfg) {
 				abortWithGoogleErrorWithReason(c, http.StatusTooManyRequests, service.ErrEnterpriseEmployeeWeeklyAllocationExceeded.Error(), "ENTERPRISE_EMPLOYEE_WEEKLY_ALLOCATION_EXCEEDED")
 				return
@@ -184,6 +187,14 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 		}
 
 		isSubscriptionType := apiKey.Group != nil && apiKey.Group.IsSubscriptionType()
+		if !isSubscriptionType {
+			if err := finalizeEnterpriseAttributionGoogle(c, apiKeyService, apiKey, apiKeyString, nil); err != nil {
+				return
+			}
+			if !skipBilling && rejectEnterpriseBalance(c, apiKey, cfg, true) {
+				return
+			}
+		}
 		if isSubscriptionType && subscriptionService != nil {
 			subscription, err = subscriptionService.GetActiveSubscription(
 				c.Request.Context(),
@@ -216,14 +227,19 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 				return
 			}
 
-		} else {
+		} else if !apiKey.IsEnterpriseBalance() {
 			if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 				abortWithGoogleError(c, 403, "Insufficient account balance")
 				return
 			}
 		}
-		if finalizeErr := finalizeEnterpriseAttributionGoogle(c, apiKeyService, apiKey, apiKeyString, subscription); finalizeErr != nil {
-			return
+		if isSubscriptionType {
+			if err := finalizeEnterpriseAttributionGoogle(c, apiKeyService, apiKey, apiKeyString, subscription); err != nil {
+				return
+			}
+			if !skipBilling && rejectEnterpriseBalance(c, apiKey, cfg, true) {
+				return
+			}
 		}
 
 		if subscription != nil {
@@ -253,6 +269,10 @@ func finalizeEnterpriseAttributionGoogle(
 			recordInvalidAuthFailure(c, apiKeyService)
 			MarkIngressRejected(c, IngressRejectInvalidAPIKey)
 			abortWithGoogleError(c, http.StatusUnauthorized, "Invalid API key")
+			return err
+		}
+		if errors.Is(err, service.ErrInsufficientBalance) {
+			abortWithGoogleErrorWithReason(c, http.StatusForbidden, "Insufficient account balance", "INSUFFICIENT_BALANCE")
 			return err
 		}
 		if errors.Is(err, service.ErrEnterpriseAttributionUnavailable) {

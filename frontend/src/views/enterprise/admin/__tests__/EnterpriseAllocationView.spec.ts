@@ -9,7 +9,9 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   useI18n: (await import('@/views/admin/__tests__/enterpriseTestI18n')).useEnterpriseTestI18n,
 }))
 
-const { getWorkbenchSummary, listSubscriptionAllocations, getAllocationSummary, setAllocation, listDepartments, listEmployees } = vi.hoisted(() => ({
+const { getWorkbenchSummary, listSubscriptionAllocations, getAllocationSummary, setAllocation, listDepartments, listEmployees, listBalanceAllocations, setBalanceAllocation } = vi.hoisted(() => ({
+  listBalanceAllocations: vi.fn(),
+  setBalanceAllocation: vi.fn(),
   getWorkbenchSummary: vi.fn(),
   listSubscriptionAllocations: vi.fn(),
   getAllocationSummary: vi.fn(),
@@ -19,7 +21,7 @@ const { getWorkbenchSummary, listSubscriptionAllocations, getAllocationSummary, 
 }))
 
 vi.mock('@/api/enterprise', () => ({
-  enterpriseAPI: { getWorkbenchSummary, listSubscriptionAllocations, getAllocationSummary, setAllocation, listDepartments, listEmployees },
+  enterpriseAPI: { getWorkbenchSummary, listSubscriptionAllocations, getAllocationSummary, setAllocation, listDepartments, listEmployees, listBalanceAllocations, setBalanceAllocation },
   onEnterpriseAuthSession: vi.fn(() => () => {}),
 }))
 
@@ -79,6 +81,29 @@ describe('EnterpriseAllocationView', () => {
     })
     await flushPromises()
     expect(wrapper.text()).toContain('暂无生效订阅')
+    wrapper.unmount()
+  })
+
+  it('loads cumulative allocation and submits the amount and optimistic version only to the balance endpoint', async () => {
+    const auth = useEnterpriseAuthStore()
+    auth.principal = { ...auth.principal!, billing_mode: 'balance' }
+    listBalanceAllocations.mockResolvedValue({ remaining_balance: '12.34990000', allocated_remaining_total: '2.1234', unallocated_balance: null, total_overage_credit: '0.0000', items: [
+      { employee_id: 1, email: 'staff@example.com', employee_status: 'active', version: 3, configured_credit: '4.45678901', usage_credit: '2.3334', remaining_credit: '2.1234', overage_credit: '0' },
+    ] })
+    setBalanceAllocation.mockResolvedValue({ version: 4 })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="balance-allocation-totals"]').text()).toContain('$12.35')
+    expect(wrapper.get('[data-testid="balance-allocation-totals"]').text()).toContain('—')
+    expect(wrapper.text()).toContain('$4.46')
+    await wrapper.get('tbody button').trigger('click')
+    await wrapper.get('#balance-allocation-form input').setValue('5.00000001')
+    await wrapper.get('#balance-allocation-form textarea').setValue('Quarterly adjustment')
+    await wrapper.get('#balance-allocation-form').trigger('submit')
+    await flushPromises()
+    expect(setBalanceAllocation).toHaveBeenCalledWith(1, { enterprise_id: 7, credit: '5.00000001', expected_version: 3, reason: 'Quarterly adjustment' })
+    expect(listBalanceAllocations).toHaveBeenCalledTimes(2)
+    expect(listSubscriptionAllocations).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

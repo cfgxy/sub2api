@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"unsafe"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
@@ -159,6 +160,26 @@ func reserveInflightBalanceCtx(
 	subscription *service.UserSubscription,
 	req service.InflightEstimateRequest,
 ) (context.Context, func(), error) {
+	if apiKey.IsEnterpriseBalance() {
+		if estimator == nil || billing == nil || subscription != nil {
+			return ctx, inflightNoop, service.ErrEnterpriseInsufficientBalance
+		}
+		estimate, priced := estimator.EstimateInflightReservation(ctx, apiKey, req)
+		if !priced {
+			return ctx, inflightNoop, service.ErrEnterpriseInsufficientBalance
+		}
+		res, err := billing.ReserveEnterpriseBalance(ctx, apiKey, estimate)
+		if errors.Is(err, service.ErrInsufficientBalance) {
+			err = service.ErrEnterpriseInsufficientBalance
+		}
+		if err != nil {
+			return ctx, inflightNoop, err
+		}
+		if res == nil {
+			return ctx, inflightNoop, nil
+		}
+		return service.WithInflightReservation(ctx, res), res.HandlerDone, nil
+	}
 	if estimator == nil || apiKey == nil || apiKey.User == nil {
 		return ctx, inflightNoop, nil
 	}

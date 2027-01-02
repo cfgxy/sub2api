@@ -37,6 +37,19 @@ func (e *countingEstimator) EstimateInflightReservation(context.Context, *servic
 	return e.cost, e.priced
 }
 
+func TestEnterpriseBalanceUnpricedAdmissionFailsClosed(t *testing.T) {
+	c := newInflightTestGinContext()
+	key := &service.APIKey{User: &service.User{ID: 1}, EnterpriseAttributionIdentity: &service.EnterpriseUsageAttributionIdentity{BalanceMode: true, EnterpriseID: 2}}
+	estimator := &countingEstimator{priced: false}
+	_, done, err := reserveInflightBalanceCtx(c.Request.Context(), &service.BillingCacheService{}, estimator, key, nil, service.InflightEstimateRequest{Model: "unpriced-model"})
+	defer done()
+	require.Equal(t, int32(1), estimator.calls.Load())
+	require.ErrorIs(t, err, service.ErrInsufficientBalance)
+	status, _, _, _ := billingErrorDetails(err)
+	require.Equal(t, http.StatusForbidden, status)
+	require.Equal(t, "INSUFFICIENT_BALANCE", billingErrorMachineCode(err))
+}
+
 func newInflightTestGinContext() *gin.Context {
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())

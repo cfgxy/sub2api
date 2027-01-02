@@ -40,6 +40,10 @@ func (h *BatchImageHandler) Submit(c *gin.Context) {
 		batchImageError(c, infraerrors.New(http.StatusUnauthorized, "API_KEY_REQUIRED", "API key is required"))
 		return
 	}
+	if apiKey, _ := middleware.GetAPIKeyFromContext(c); apiKey.IsEnterpriseBalance() {
+		batchImageError(c, infraerrors.New(http.StatusForbidden, "INSUFFICIENT_BALANCE", "Cannot reserve cumulative employee spending for asynchronous batch images"))
+		return
+	}
 	if !h.checkSecurityAuditBeforeSubmit(c, &req) {
 		return
 	}

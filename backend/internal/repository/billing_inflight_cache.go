@@ -41,7 +41,7 @@ func billingInflightScopeKeys(scope string) (string, string) {
 
 var (
 	// KEYS: [1]=zset [2]=hash
-	// ARGV: [1]=now_ms [2]=expire_at_ms [3]=member [4]=amount [5]=balance [6]=key_ttl_ms
+	// ARGV: [1]=now_ms [2]=expire_at_ms [3]=member [4]=amount [5]=balance [6]=key_ttl_ms [7]=strict
 	// 返回 {allowed, inflight_sum(string), inflight_count}
 	// 规则：先清理已过期成员；若无在途预留则直接放行（与旧行为一致，外层已校验余额 > 阈值）；
 	// 否则要求 balance - sum(在途) >= amount。放行时登记预留。
@@ -60,7 +60,7 @@ var (
 		local count = redis.call('ZCARD', KEYS[1])
 		local amount = tonumber(ARGV[4])
 		local balance = tonumber(ARGV[5])
-		if count > 0 and (balance - sum) < amount then
+		if (ARGV[7] == '1' or count > 0) and (balance - sum) < amount then
 			return {0, tostring(sum), count}
 		end
 		redis.call('ZADD', KEYS[1], tonumber(ARGV[2]), ARGV[3])
@@ -125,6 +125,14 @@ var (
 
 // ReserveInflightBalance 实现 service.InflightBalanceReservationCache。
 func (c *billingCache) ReserveInflightBalance(ctx context.Context, userID int64, requestID string, amount, balance float64, ttl time.Duration) (bool, float64, error) {
+	return c.reserveInflightBalance(ctx, userID, requestID, amount, balance, ttl, 0)
+}
+
+func (c *billingCache) ReserveInflightBalanceStrict(ctx context.Context, userID int64, requestID string, amount, balance float64, ttl time.Duration) (bool, float64, error) {
+	return c.reserveInflightBalance(ctx, userID, requestID, amount, balance, ttl, 1)
+}
+
+func (c *billingCache) reserveInflightBalance(ctx context.Context, userID int64, requestID string, amount, balance float64, ttl time.Duration, strict int) (bool, float64, error) {
 	zkey, hkey := billingInflightKeys(userID)
 	now := time.Now().UnixMilli()
 	ttlMs := ttl.Milliseconds()
@@ -137,7 +145,7 @@ func (c *billingCache) ReserveInflightBalance(ctx context.Context, userID int64,
 		requestID,
 		strconv.FormatFloat(amount, 'f', -1, 64),
 		strconv.FormatFloat(balance, 'f', -1, 64),
-		ttlMs,
+		ttlMs, strict,
 	).Slice()
 	if err != nil {
 		return false, 0, err
@@ -162,6 +170,15 @@ func (c *billingCache) ReleaseInflightBalance(ctx context.Context, userID int64,
 // RenewInflightBalance 实现 service.InflightBalanceReservationRenewer。
 func (c *billingCache) RenewInflightBalance(ctx context.Context, userID int64, requestID string, ttl time.Duration) (bool, error) {
 	zkey, hkey := billingInflightKeys(userID)
+	return c.renewInflight(ctx, zkey, hkey, requestID, ttl)
+}
+
+func (c *billingCache) RenewInflightScope(ctx context.Context, scope, requestID string, ttl time.Duration) (bool, error) {
+	zkey, hkey := billingInflightScopeKeys(scope)
+	return c.renewInflight(ctx, zkey, hkey, requestID, ttl)
+}
+
+func (c *billingCache) renewInflight(ctx context.Context, zkey, hkey, requestID string, ttl time.Duration) (bool, error) {
 	ttlMs := ttl.Milliseconds()
 	if ttlMs <= 0 {
 		ttlMs = 1

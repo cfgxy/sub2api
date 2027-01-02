@@ -52,9 +52,10 @@ var (
 	ErrAPIKeyQuotaExhausted = infraerrors.TooManyRequests("API_KEY_QUOTA_EXHAUSTED", "api key 额度已用完")
 
 	// Rate limit errors
-	ErrAPIKeyRateLimit5hExceeded = infraerrors.TooManyRequests("API_KEY_RATE_5H_EXCEEDED", "api key 5小时限额已用完")
-	ErrAPIKeyRateLimit1dExceeded = infraerrors.TooManyRequests("API_KEY_RATE_1D_EXCEEDED", "api key 日限额已用完")
-	ErrAPIKeyRateLimit7dExceeded = infraerrors.TooManyRequests("API_KEY_RATE_7D_EXCEEDED", "api key 7天限额已用完")
+	ErrAPIKeyRateLimit5hExceeded                   = infraerrors.TooManyRequests("API_KEY_RATE_5H_EXCEEDED", "api key 5小时限额已用完")
+	ErrAPIKeyRateLimit1dExceeded                   = infraerrors.TooManyRequests("API_KEY_RATE_1D_EXCEEDED", "api key 日限额已用完")
+	ErrAPIKeyRateLimit7dExceeded                   = infraerrors.TooManyRequests("API_KEY_RATE_7D_EXCEEDED", "api key 7天限额已用完")
+	ErrEnterpriseEmployeeBalanceAllocationExceeded = infraerrors.TooManyRequests("ENTERPRISE_EMPLOYEE_BALANCE_ALLOCATION_EXCEEDED", "enterprise employee balance allocation exhausted")
 	// ErrEnterpriseEmployeeWeeklyAllocationExceeded 表示员工被分配的企业周额度已用完。
 	// 它不得与普通 API Key 的滚动 7 天限额混用，以便协议层稳定区分拒绝来源。
 	ErrEnterpriseEmployeeWeeklyAllocationExceeded = infraerrors.TooManyRequests("ENTERPRISE_EMPLOYEE_WEEKLY_ALLOCATION_EXCEEDED", "enterprise employee weekly allocation exhausted")
@@ -875,10 +876,23 @@ func (s *APIKeyService) FinalizeEnterpriseUsageAttribution(
 	copy.WeeklyWindowAnchor = cloneUsageAttributionTime(identity.WeeklyWindowAnchor)
 	copy.MonthlyWindowAnchor = cloneUsageAttributionTime(identity.MonthlyWindowAnchor)
 	apiKey.EnterpriseAttributionIdentity = &copy
-	if copy.EmployeeID == nil {
+	if copy.BalanceMode {
+		reader, ok := s.apiKeyRepo.(enterpriseBalanceStateReader)
+		if !ok || apiKey.User == nil {
+			return ErrInsufficientBalance
+		}
+		state, err := reader.SyncEnterpriseEmployeeBalanceState(ctx, &copy, apiKey.User.ID)
+		if err != nil || state == nil {
+			return ErrInsufficientBalance
+		}
+		apiKey.EnterpriseBalance = state
+		apiKey.EnterpriseEmployeeBalanceLimit = copy.EmployeeID != nil
+		user := *apiKey.User
+		user.Balance, _ = state.Balance.Float64()
+		apiKey.User = &user
 		return nil
 	}
-	if copy.BalanceMode {
+	if copy.EmployeeID == nil {
 		return nil
 	}
 	synchronizer, ok := s.apiKeyRepo.(enterpriseEmployeeWeeklyLimitSynchronizer)

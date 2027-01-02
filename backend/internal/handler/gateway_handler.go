@@ -2867,6 +2867,12 @@ func extractQuotaResetSeconds(err error) int {
 }
 
 func billingErrorDetails(err error) (status int, code, message string, retryAfter int) {
+	if errors.Is(err, service.ErrEnterpriseEmployeeBalanceAllocationExceeded) {
+		return http.StatusTooManyRequests, "rate_limit_error", pkgerrors.Message(err), 0
+	}
+	if errors.Is(err, service.ErrEnterpriseInsufficientBalance) {
+		return http.StatusForbidden, "billing_error", "insufficient balance", 0
+	}
 	if errors.Is(err, service.ErrEnterpriseEmployeeWeeklyAllocationStateUnavailable) {
 		msg := pkgerrors.Message(err)
 		if msg == "" {
@@ -2925,6 +2931,12 @@ func billingErrorDetails(err error) (status int, code, message string, retryAfte
 
 // billingErrorMachineCode 只为新增的企业员工额度拒绝补充机器码；既有 error.type 保持不变。
 func billingErrorMachineCode(err error) string {
+	if errors.Is(err, service.ErrEnterpriseEmployeeBalanceAllocationExceeded) {
+		return "ENTERPRISE_EMPLOYEE_BALANCE_ALLOCATION_EXCEEDED"
+	}
+	if errors.Is(err, service.ErrEnterpriseInsufficientBalance) {
+		return "INSUFFICIENT_BALANCE"
+	}
 	if errors.Is(err, service.ErrEnterpriseEmployeeWeeklyAllocationExceeded) {
 		return "ENTERPRISE_EMPLOYEE_WEEKLY_ALLOCATION_EXCEEDED"
 	}

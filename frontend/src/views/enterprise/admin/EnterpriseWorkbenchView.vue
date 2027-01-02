@@ -140,12 +140,10 @@
             </div>
             <div v-else class="mt-4 space-y-3">
               <div v-for="item in topEmployees" :key="item.employee_id" class="border-b border-gray-100 pb-2.5 last:border-b-0 dark:border-dark-800">
-                <div class="flex items-baseline justify-between gap-3 text-xs">
-                  <span class="truncate font-medium text-gray-900 dark:text-white" :title="item.email">{{ item.email }}</span>
-                  <span class="whitespace-nowrap font-semibold tabular-nums text-gray-900 dark:text-white">
-                    {{ formatEnterpriseAmount(item.usage_credit) }}
-                  </span>
-                </div>
+                <p class="truncate text-xs font-medium text-gray-900 dark:text-white" :title="item.email">{{ item.email }}</p>
+                <dl class="mt-2 grid grid-cols-2 gap-2">
+                  <EnterpriseBalanceMetrics v-bind="{ allocation: item.configured_credit, used: item.usage_credit, remaining: item.remaining_credit, overage: item.overage_credit }" />
+                </dl>
                 <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.common.requestCount', { count: item.requests }) }}</p>
               </div>
             </div>
@@ -491,6 +489,7 @@ import EnterpriseUsageTrendChart from '@/components/charts/EnterpriseUsageTrendC
 import { useAppStore } from '@/stores/app'
 import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
 import { enterpriseAPI } from '@/api/enterprise'
+import EnterpriseBalanceMetrics from '@/components/enterprise/EnterpriseBalanceMetrics.vue'
 import { formatEnterpriseAmount, formatEnterpriseCurrencyOrDash as formatBalanceDisplay } from '@/utils/enterpriseAmounts'
 import { auditActorLabel, auditEntityLabel, auditEventLabel, sourceStatusLabel, subscriptionStatusLabel } from '@/utils/enterpriseDisplay'
 import { subscriptionDaysHoursRemaining, subscriptionDaysRemaining } from '@/utils/subscriptionTime'

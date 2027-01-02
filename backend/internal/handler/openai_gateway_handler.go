@@ -3950,6 +3950,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				return mapping.MappedModel, nil
 			},
 			BeforeTurn: func(turn int) error {
+				if apiKey.IsEnterpriseBalance() && turn > 1 {
+					// A new turn needs its own priced admission. Do not reuse the first
+					// frame's hold for an independently billed upstream request.
+					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "reconnect for the next balance-billed request", service.ErrEnterpriseInsufficientBalance)
+				}
 				// turn==1 的会话屏蔽已由握手层检查覆盖；连接内 flag 只拦截后续 turn。
 				if cyberBlockedThisConn && !h.cyberPolicyLogOnly(c, apiKey) {
 					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, cyberSessionBlockedClientMsg, nil)

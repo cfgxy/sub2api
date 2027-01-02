@@ -31,6 +31,10 @@ func (h *OpenAIGatewayHandler) GrokRealtime(c *gin.Context) {
 		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Realtime API is not supported for this platform")
 		return
 	}
+	if apiKey.IsEnterpriseBalance() {
+		h.handleStreamingAwareErrorWithCode(c, http.StatusForbidden, "billing_error", "INSUFFICIENT_BALANCE", "Cannot bound the cost of a realtime session", false, false)
+		return
+	}
 	if !h.ensureResponsesDependencies(c, nil) {
 		return
 	}

@@ -122,7 +122,7 @@ describe('EnterpriseWorkbenchView', () => {
     wrapper.unmount()
   })
 
-  it('renders recharge panel without subscription expiry or quota allocation columns in balance mode', async () => {
+  it('renders cumulative employee amounts without subscription expiry in balance mode', async () => {
     getWorkbenchSummary.mockResolvedValueOnce({
       billing_mode: 'balance', remaining_balance: '8.75000000',
       total_usage_credit: '1.25', total_requests: 2, employee_count: 1, active_employee_count: 3,
@@ -143,7 +143,7 @@ describe('EnterpriseWorkbenchView', () => {
     expect(wrapper.text()).toContain('staff@example.com')
     expect(wrapper.text()).not.toContain('套餐到期')
     expect(wrapper.text()).not.toContain('周重置时间')
-    expect(wrapper.text()).not.toContain('超用量')
+    expect(wrapper.text()).toContain('超用量')
     wrapper.unmount()
   })
 

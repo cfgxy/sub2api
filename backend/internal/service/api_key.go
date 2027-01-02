@@ -71,8 +71,10 @@ type APIKey struct {
 	// primary database after enterprise attribution is finalized. It preserves
 	// the ordinary 0 = unlimited semantics for non-employee API keys while
 	// making a zero employee allocation a hard deny.
-	EnterpriseEmployeeWeeklyLimit bool
-	EnterpriseWeeklyWindowAnchor  *time.Time
+	EnterpriseEmployeeWeeklyLimit  bool
+	EnterpriseEmployeeBalanceLimit bool
+	EnterpriseBalance              *EnterpriseBalanceState
+	EnterpriseWeeklyWindowAnchor   *time.Time
 }
 
 func (k *APIKey) IsActive() bool {

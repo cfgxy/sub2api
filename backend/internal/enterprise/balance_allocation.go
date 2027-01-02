@@ -13,9 +13,8 @@ import (
 
 // BalanceUsage selects settled employee usage independent of Key and assignment generation.
 const BalanceUsage = `
- SELECT attribution.employee_id, SUM(log.actual_cost) AS used
+ SELECT attribution.employee_id, SUM(attribution.balance_actual_cost) AS used
  FROM enterprise_usage_attributions attribution
- JOIN usage_logs log ON log.id = attribution.usage_log_id
  WHERE attribution.enterprise_id = $1 AND attribution.window_type = 'balance'
    AND attribution.classification = 'employee'
  GROUP BY attribution.employee_id`

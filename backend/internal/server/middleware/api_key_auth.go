@@ -205,6 +205,9 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 			if err := finalizeEnterpriseAttribution(c, apiKeyService, apiKey, apiKeyString, nil); err != nil {
 				return
 			}
+			if !skipBilling && rejectEnterpriseBalance(c, apiKey, cfg, false) {
+				return
+			}
 			if !skipBilling && enterpriseEmployeeWeeklyAllocationExceeded(apiKey, cfg) {
 				AbortWithError(c, http.StatusTooManyRequests, "ENTERPRISE_EMPLOYEE_WEEKLY_ALLOCATION_EXCEEDED", service.ErrEnterpriseEmployeeWeeklyAllocationExceeded.Error())
 				return
@@ -226,6 +229,14 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		// ── 5. 按端点需要加载订阅 ───────────────────────────────────
 
 		isSubscriptionType := apiKey.Group != nil && apiKey.Group.IsSubscriptionType()
+		if !isSubscriptionType {
+			if err := finalizeEnterpriseAttribution(c, apiKeyService, apiKey, apiKeyString, nil); err != nil {
+				return
+			}
+			if !skipBilling && rejectEnterpriseBalance(c, apiKey, cfg, false) {
+				return
+			}
+		}
 
 		// 倍率自省不需要订阅数据；/v1/usage 仍保留原有订阅读取行为。
 		if isSubscriptionType && subscriptionService != nil && !billingInfoRequest {
@@ -292,7 +303,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 					AbortWithError(c, status, code, validateErr.Error())
 					return
 				}
-			} else {
+			} else if !apiKey.IsEnterpriseBalance() {
 				// 非订阅模式 或 订阅模式但 subscriptionService 未注入：回退到余额检查
 				if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 					AbortWithError(c, 403, "INSUFFICIENT_BALANCE", "Insufficient account balance")
@@ -302,8 +313,13 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		}
 
 		// ── 7. 设置上下文 → Next ─────────────────────────────────────
-		if err := finalizeEnterpriseAttribution(c, apiKeyService, apiKey, apiKeyString, subscription); err != nil {
-			return
+		if isSubscriptionType {
+			if err := finalizeEnterpriseAttribution(c, apiKeyService, apiKey, apiKeyString, subscription); err != nil {
+				return
+			}
+			if !skipBilling && rejectEnterpriseBalance(c, apiKey, cfg, false) {
+				return
+			}
 		}
 
 		if subscription != nil {
@@ -339,6 +355,10 @@ func finalizeEnterpriseAttribution(
 			AbortWithError(c, http.StatusUnauthorized, "INVALID_API_KEY", "Invalid API key")
 			return err
 		}
+		if errors.Is(err, service.ErrInsufficientBalance) {
+			AbortWithError(c, http.StatusForbidden, "INSUFFICIENT_BALANCE", "Insufficient account balance")
+			return err
+		}
 		if errors.Is(err, service.ErrEnterpriseAttributionUnavailable) {
 			MarkIngressRejected(c, IngressRejectAPIKeyAuthOverloaded)
 			AbortWithError(c, http.StatusServiceUnavailable, "ENTERPRISE_ATTRIBUTION_UNAVAILABLE", "Enterprise attribution is temporarily unavailable")
@@ -348,6 +368,27 @@ func finalizeEnterpriseAttribution(
 		return err
 	}
 	return nil
+}
+
+func rejectEnterpriseBalance(c *gin.Context, key *service.APIKey, cfg *config.Config, google bool) bool {
+	var minimum float64
+	if cfg != nil {
+		minimum = cfg.Billing.MinimumBalanceReserve
+	}
+	err := key.CheckEnterpriseBalance(minimum)
+	if err == nil {
+		return false
+	}
+	status, reason := http.StatusForbidden, "INSUFFICIENT_BALANCE"
+	if errors.Is(err, service.ErrEnterpriseEmployeeBalanceAllocationExceeded) {
+		status, reason = http.StatusTooManyRequests, "ENTERPRISE_EMPLOYEE_BALANCE_ALLOCATION_EXCEEDED"
+	}
+	if google {
+		abortWithGoogleErrorWithReason(c, status, err.Error(), reason)
+	} else {
+		AbortWithError(c, status, reason, err.Error())
+	}
+	return true
 }
 
 func apiKeyHeadersTooLarge(c *gin.Context) bool {
