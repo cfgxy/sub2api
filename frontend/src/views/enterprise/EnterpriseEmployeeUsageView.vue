@@ -20,7 +20,24 @@
       <span class="mt-1 block text-xs">{{ t('enterprise.usage.sourceIssueDescription', { sources: sourceIssueText }) }}</span>
     </div>
 
-    <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+    <article v-if="isBalanceMode" class="card card-body" data-testid="usage-balance-summary">
+      <div class="mb-4">
+        <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('enterprise.home.balanceTitle') }}</h2>
+        <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.home.balanceHint') }}</span>
+      </div>
+      <dl class="grid grid-cols-2 gap-x-6 gap-y-4 sm:max-w-md">
+        <div>
+          <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.home.balanceActualCost') }}</dt>
+          <dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ formatEnterpriseAmount(usage?.actual_cost) }}</dd>
+        </div>
+        <div>
+          <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.common.requests') }}</dt>
+          <dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ usage?.requests ?? 0 }}</dd>
+        </div>
+      </dl>
+    </article>
+
+    <div v-else class="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <article class="card card-body">
         <div class="mb-4">
           <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('enterprise.usage.myQuotaTitle') }}</h2>
@@ -214,6 +231,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import type { Column } from '@/components/common/types'
 import { enterpriseAPI } from '@/api/enterprise'
 import { useAppStore } from '@/stores/app'
+import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
 import { formatEnterpriseAmount } from '@/utils/enterpriseAmounts'
 import { sourceStatusLabel } from '@/utils/enterpriseDisplay'
 import { formatDate } from '@/utils/format'
@@ -224,8 +242,10 @@ const emptyPage = <T,>(): EnterprisePaginated<T> => ({ items: [], total: 0, page
 
 const { t, locale } = useI18n()
 const appStore = useAppStore()
+const auth = useEnterpriseAuthStore()
 
 const usage = ref<EnterpriseEmployeeUsageSummary>()
+const isBalanceMode = computed(() => usage.value?.window_type === 'balance' || auth.isBalanceMode)
 const enterprisePool = ref<EnterpriseEnterprisePoolStatus>()
 const records = reactive(emptyPage<EnterpriseEmployeeUsageRecord>())
 const trend = ref<EnterpriseEmployeeUsageTrendPoint[]>([])

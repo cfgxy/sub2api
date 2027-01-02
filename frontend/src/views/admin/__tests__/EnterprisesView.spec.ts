@@ -90,6 +90,33 @@ describe('EnterprisesView 信息结构补齐', () => {
     expect(wrapper.find('[data-testid="enterprises-count"]').text()).toContain('共 1 家企业')
   })
 
+  it.each([
+    ['12.34567890', '充值型 · 余额 $12.34567890'],
+    ['0', '充值型 · 余额 $0'],
+    [undefined, '充值型 · 余额 —'],
+  ])('充值型在订阅摘要显示剩余余额 %s 且隐藏刷新订阅按钮', async (remaining_balance, expected) => {
+    list.mockResolvedValueOnce([enterpriseFixture({ billing_mode: 'balance', remaining_balance, subscriptions: [] })])
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="enterprise-list-balance"]').text()).toBe(expected)
+    expect(wrapper.find('[data-testid="enterprise-refresh-subscriptions"]').exists()).toBe(false)
+  })
+
+  it('停用充值型企业时弹窗展示余额而非无订阅文案', async () => {
+    list.mockResolvedValueOnce([enterpriseFixture({ id: 9, name: '余额企业', billing_mode: 'balance', remaining_balance: '8.75000000', subscriptions: [] })])
+    get.mockResolvedValueOnce(enterpriseFixture({ id: 9, name: '余额企业', billing_mode: 'balance', remaining_balance: '8.75000000', subscriptions: [] }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="enterprise-disable"]').trigger('click')
+    await flushPromises()
+    const message = confirmDialog(wrapper).props('message')
+    expect(message).toContain('充值型')
+    expect(message).toContain('$8.75000000')
+    expect(message).not.toContain('无活动或待生效订阅')
+  })
+
   it('切换英文后列表状态、订阅摘要和列头同时更新', async () => {
     list.mockResolvedValueOnce([enterpriseFixture()])
     const wrapper = mountView()

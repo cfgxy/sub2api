@@ -42,6 +42,182 @@
       <LoadingSpinner />
     </div>
 
+    <template v-else-if="isBalanceMode">
+      <div data-testid="workbench-balance-panel" class="space-y-6">
+        <!-- 充值型概览指标 -->
+        <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" :aria-label="t('enterprise.workbench.overviewAria')">
+          <div class="card p-4">
+            <p class="text-xs font-medium text-gray-500 dark:text-dark-400">{{ t('enterprise.workbench.balance.serviceType') }}</p>
+            <p class="mt-2 truncate text-xl font-bold text-gray-900 dark:text-white">{{ t('enterprise.workbench.balance.serviceTypeValue') }}</p>
+            <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.workbench.balance.serviceTypeHint') }}</p>
+          </div>
+          <div class="card p-4" data-testid="workbench-remaining-balance">
+            <p class="text-xs font-medium text-gray-500 dark:text-dark-400">{{ t('enterprise.workbench.balance.remainingBalance') }}</p>
+            <p
+              class="mt-2 truncate text-xl font-bold tabular-nums"
+              :class="balanceExhausted ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'"
+            >
+              {{ formatBalanceDisplay(summary?.remaining_balance) }}
+            </p>
+            <p class="mt-1 text-xs" :class="balanceExhausted ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'">
+              {{ balanceHintText }}
+            </p>
+          </div>
+          <div class="card p-4">
+            <p class="text-xs font-medium text-gray-500 dark:text-dark-400">{{ t('enterprise.workbench.balance.totalCost') }}</p>
+            <p class="mt-2 truncate text-xl font-bold tabular-nums text-gray-900 dark:text-white">
+              {{ formatEnterpriseAmount(summary?.total_usage_credit) }}
+            </p>
+            <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.workbench.balance.totalCostHint') }}</p>
+          </div>
+          <div class="card p-4">
+            <p class="text-xs font-medium text-gray-500 dark:text-dark-400">{{ t('enterprise.workbench.balance.totalRequests') }}</p>
+            <p class="mt-2 truncate text-xl font-bold tabular-nums text-gray-900 dark:text-white">
+              {{ summary?.total_requests ?? 0 }}
+            </p>
+            <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.workbench.balance.totalRequestsHint') }}</p>
+          </div>
+        </section>
+
+        <!-- 充值型状态摘要 -->
+        <section class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div class="card flex items-start gap-3 p-4">
+            <StatusBadge
+              :status="balanceMissing ? 'neutral' : balanceExhausted ? 'error' : 'active'"
+              label=""
+              class="mt-1"
+            />
+            <div class="min-w-0">
+              <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ balanceStatusTitle }}</p>
+              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ balanceStatusNote }}</p>
+            </div>
+          </div>
+          <div class="card flex items-start gap-3 p-4">
+            <StatusBadge status="neutral" label="" class="mt-1" />
+            <div class="min-w-0">
+              <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                {{ t('enterprise.workbench.balance.employeesWithUsage', { count: summary?.employee_count || 0 }) }}
+              </p>
+              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
+                {{ t('enterprise.workbench.activeEmployees', { count: summary?.active_employee_count || 0 }) }}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 趋势与员工消费排行 -->
+        <section class="grid grid-cols-1 gap-4 xl:grid-cols-3">
+          <div class="card p-4 xl:col-span-2">
+            <div class="mb-4 flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('enterprise.workbench.trendTitle') }}</h3>
+                <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.workbench.trendHint') }}</p>
+              </div>
+              <span class="whitespace-nowrap text-xs text-gray-500 dark:text-dark-400">{{ trendSourceLabel }}</span>
+            </div>
+            <div
+              v-if="!trendLabels.length"
+              class="flex h-56 items-center justify-center text-sm text-gray-500 dark:text-dark-400"
+            >
+              {{ t('enterprise.workbench.trendEmpty') }}
+            </div>
+            <EnterpriseUsageTrendChart
+              v-else
+              :labels="trendLabels"
+              :values="trendValues"
+              :dataset-label="t('enterprise.workbench.datasetRequests')"
+            />
+          </div>
+
+          <div class="card p-4">
+            <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('enterprise.workbench.balance.employeeSummaryTitle') }}</h3>
+            <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.workbench.balance.employeeSummaryHint') }}</p>
+            <div
+              v-if="!topEmployees.length"
+              class="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-dark-400"
+            >
+              {{ t('enterprise.workbench.employeeUsageEmpty') }}
+            </div>
+            <div v-else class="mt-4 space-y-3">
+              <div v-for="item in topEmployees" :key="item.employee_id" class="border-b border-gray-100 pb-2.5 last:border-b-0 dark:border-dark-800">
+                <div class="flex items-baseline justify-between gap-3 text-xs">
+                  <span class="truncate font-medium text-gray-900 dark:text-white" :title="item.email">{{ item.email }}</span>
+                  <span class="whitespace-nowrap font-semibold tabular-nums text-gray-900 dark:text-white">
+                    {{ formatEnterpriseAmount(item.usage_credit) }}
+                  </span>
+                </div>
+                <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.common.requestCount', { count: item.requests }) }}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 最近操作 -->
+        <section class="card p-4">
+          <div class="mb-4 flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('enterprise.workbench.recentTitle') }}</h3>
+              <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.workbench.recentHint') }}</p>
+            </div>
+            <RouterLink
+              to="/enterprise/admin/audit"
+              class="whitespace-nowrap text-xs font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400"
+            >
+              {{ t('enterprise.workbench.viewAudit') }}
+            </RouterLink>
+          </div>
+          <div
+            v-if="activityState === 'unavailable'"
+            class="flex h-32 items-center justify-center text-sm text-gray-500 dark:text-dark-400"
+          >
+            {{ t('enterprise.workbench.auditUnavailable') }}
+          </div>
+          <div
+            v-else-if="!recentAuditEvents.length"
+            class="flex h-32 items-center justify-center text-sm text-gray-500 dark:text-dark-400"
+          >
+            {{ t('enterprise.workbench.recentEmpty') }}
+          </div>
+          <ul v-else class="space-y-4 border-l border-gray-200 pl-5 dark:border-dark-700">
+            <li v-for="event in recentAuditEvents" :key="event.id" class="relative">
+              <span
+                class="absolute -left-[23px] top-1.5 h-2 w-2 rounded-full bg-primary-500 ring-2 ring-white dark:ring-dark-900"
+                aria-hidden="true"
+              ></span>
+              <p class="text-xs font-semibold text-gray-900 dark:text-white" :title="`${event.event_type} · ${event.entity_type}`">
+                {{ auditEventLabel(event.event_type, t) }}
+                <span v-if="event.entity_type" class="font-normal text-gray-500 dark:text-dark-400">
+                  · {{ auditEntityLabel(event.entity_type, t) }}
+                </span>
+              </p>
+              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
+                {{ auditActorLabel(event.actor_ref, t) }} · {{ formatDate(event.created_at) }}
+              </p>
+            </li>
+          </ul>
+        </section>
+
+        <!-- 员工消费概况 -->
+        <section class="card p-4">
+          <div class="mb-4">
+            <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('enterprise.workbench.balance.overviewTitle') }}</h3>
+            <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.workbench.balance.overviewHint') }}</p>
+          </div>
+          <DataTable
+            :columns="balanceEmployeeColumns"
+            :data="employeeSummaries"
+            :loading="loading"
+            row-key="employee_id"
+          >
+            <template #cell-usage_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
+            <template #empty>
+              <EmptyState :title="t('enterprise.workbench.balance.overviewEmptyTitle')" :description="t('enterprise.workbench.balance.overviewEmptyDescription')" />
+            </template>
+          </DataTable>
+        </section>
+      </div>
+    </template>
+
     <template v-else>
       <!-- 概览指标 -->
       <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" :aria-label="t('enterprise.workbench.overviewAria')">
@@ -313,6 +489,7 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import EnterpriseUsageTrendChart from '@/components/charts/EnterpriseUsageTrendChart.vue'
 import { useAppStore } from '@/stores/app'
+import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
 import { enterpriseAPI } from '@/api/enterprise'
 import { formatEnterpriseAmount } from '@/utils/enterpriseAmounts'
 import { auditActorLabel, auditEntityLabel, auditEventLabel, sourceStatusLabel, subscriptionStatusLabel } from '@/utils/enterpriseDisplay'
@@ -328,6 +505,35 @@ import type {
 
 const { t, locale } = useI18n()
 const appStore = useAppStore()
+const auth = useEnterpriseAuthStore()
+
+const isBalanceMode = computed(() => summary.value?.billing_mode === 'balance' || auth.isBalanceMode)
+const balanceMissing = computed(() => summary.value?.remaining_balance == null)
+const balanceExhausted = computed(() => {
+  if (summary.value?.remaining_balance == null) return false
+  return summary.value?.enterprise_pool_exhausted === true || Number(summary.value.remaining_balance) <= 0
+})
+const formatBalanceDisplay = (value?: string | null) => (value != null ? `$${value}` : '—')
+const balanceHintText = computed(() => {
+  if (balanceMissing.value) return t('enterprise.workbench.balance.balanceMissingHint')
+  if (balanceExhausted.value) return t('enterprise.workbench.balance.balanceExhaustedHint')
+  return t('enterprise.workbench.balance.balanceAvailableHint')
+})
+const balanceStatusTitle = computed(() => {
+  if (balanceMissing.value) return t('enterprise.workbench.balance.statusMissingTitle')
+  if (balanceExhausted.value) return t('enterprise.workbench.balance.statusExhaustedTitle')
+  return t('enterprise.workbench.balance.statusAvailableTitle')
+})
+const balanceStatusNote = computed(() => {
+  if (balanceMissing.value) return t('enterprise.workbench.balance.statusMissingNote')
+  if (balanceExhausted.value) return t('enterprise.workbench.balance.statusExhaustedNote')
+  return t('enterprise.workbench.balance.statusAvailableNote')
+})
+const balanceEmployeeColumns = computed<Column[]>(() => [
+  { key: 'email', label: t('enterprise.workbench.columnEmployee') },
+  { key: 'requests', label: t('enterprise.workbench.columnRequests') },
+  { key: 'usage_credit', label: t('enterprise.workbench.balance.columnCost') },
+])
 
 const terms = computed(() => ({
   allocation: t('admin.enterprise.terms.allocation'),
@@ -423,6 +629,7 @@ const resetData = () => {
 async function loadSummary() {
   try {
     summary.value = await enterpriseAPI.getWorkbenchSummary(params(), { suppressUnavailableRedirect: true })
+    auth.syncBillingMode(summary.value?.billing_mode)
     sourceStates.summary = 'ready'
   } catch {
     sourceStates.summary = 'unavailable'

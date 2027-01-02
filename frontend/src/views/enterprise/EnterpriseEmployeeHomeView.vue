@@ -28,7 +28,7 @@
 
     <template v-else>
       <div
-        v-if="usage?.source_status === 'unavailable'"
+        v-if="!isBalanceMode && usage?.source_status === 'unavailable'"
         class="card card-body border-yellow-200 text-sm text-yellow-700 dark:border-yellow-900/50 dark:text-yellow-500"
         role="status"
         data-testid="home-source-unavailable"
@@ -36,7 +36,25 @@
         {{ t('enterprise.home.sourceUnavailable') }}
       </div>
 
-      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2" data-testid="home-quota-comparison">
+      <article v-if="isBalanceMode" class="card card-body" data-testid="home-balance-summary">
+        <div class="mb-4">
+          <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('enterprise.home.balanceTitle') }}</h2>
+          <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.home.balanceHint') }}</p>
+        </div>
+        <dl class="grid grid-cols-2 gap-x-6 gap-y-4 sm:max-w-md">
+          <div>
+            <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.home.balanceActualCost') }}</dt>
+            <dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ formatEnterpriseAmount(usage?.actual_cost) }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.common.requests') }}</dt>
+            <dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ usage?.requests ?? 0 }}</dd>
+          </div>
+        </dl>
+        <p class="mt-4 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.home.balanceStatusNote') }}</p>
+      </article>
+
+      <div v-else class="grid grid-cols-1 gap-6 lg:grid-cols-2" data-testid="home-quota-comparison">
         <article class="card card-body">
           <div class="mb-4">
             <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('enterprise.home.personalQuotaTitle') }}</h2>
@@ -99,7 +117,7 @@
       </div>
 
       <div
-        v-if="quotaStatus"
+        v-if="!isBalanceMode && quotaStatus"
         class="card card-body text-sm"
         :class="quotaStatus.tone"
         role="status"
@@ -136,7 +154,7 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-1 gap-6 lg:grid-cols-[1.3fr_1fr]">
+      <div class="grid grid-cols-1 gap-6" :class="isBalanceMode ? '' : 'lg:grid-cols-[1.3fr_1fr]'">
         <div class="card card-body">
           <div class="mb-4 flex items-start justify-between gap-4">
             <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('enterprise.home.recentTitle') }}</h2>
@@ -167,7 +185,7 @@
           </DataTable>
         </div>
 
-        <div class="card card-body">
+        <div v-if="!isBalanceMode" class="card card-body">
           <div class="mb-4 flex items-start justify-between gap-4">
             <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('enterprise.home.reminderTitle') }}</h2>
             <span class="badge" :class="reminderBadgeClass">{{ reminderLabel }}</span>
@@ -216,6 +234,7 @@ import DataTable from '@/components/common/DataTable.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import type { Column } from '@/components/common/types'
 import { enterpriseAPI } from '@/api/enterprise'
+import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
 import { formatEnterpriseAmount } from '@/utils/enterpriseAmounts'
 import { keyStatusLabel } from '@/utils/enterpriseDisplay'
 import { formatDate } from '@/utils/format'
@@ -224,6 +243,7 @@ import type { EnterpriseEmployeeHome, EnterpriseEmployeeUsageSummary, Enterprise
 type SourceState = 'loading' | 'ready' | 'unavailable'
 
 const { t, locale } = useI18n()
+const auth = useEnterpriseAuthStore()
 
 const loading = ref(false)
 const loadError = ref(false)
@@ -233,6 +253,7 @@ const pool = ref<EnterpriseEnterprisePoolStatus>()
 const recentTrend = ref<EnterpriseEmployeeUsageTrendPoint[]>([])
 const recentCalls = ref<EnterpriseEmployeeUsageRecord[]>([])
 const recentCallsState = ref<SourceState>('loading')
+const isBalanceMode = computed(() => usage.value?.window_type === 'balance' || auth.isBalanceMode)
 
 // This home view only renders the two authoritative values when their
 // backend-provided weekly anchors match. It does not use client-side cache as

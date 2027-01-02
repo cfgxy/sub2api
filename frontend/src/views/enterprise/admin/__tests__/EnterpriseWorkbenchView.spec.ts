@@ -20,6 +20,9 @@ const { getWorkbenchSummary, listDepartments, listEmployees, listWorkbenchAuditE
 }))
 
 vi.mock('@/api/enterprise', () => ({
+  onEnterpriseAuthSession: vi.fn(),
+  clearEnterpriseKeyMutationRetryState: vi.fn(),
+  syncEnterpriseAuthSession: vi.fn(),
   enterpriseAPI: { getWorkbenchSummary, listDepartments, listEmployees, listWorkbenchAuditEvents },
 }))
 
@@ -117,6 +120,60 @@ describe('EnterpriseWorkbenchView', () => {
     expect(text).toContain('实际费用')
     expect(text).not.toContain('actual cost')
     wrapper.unmount()
+  })
+
+  it('renders recharge panel without subscription expiry or quota allocation columns in balance mode', async () => {
+    getWorkbenchSummary.mockResolvedValueOnce({
+      billing_mode: 'balance', remaining_balance: '8.75000000',
+      total_usage_credit: '1.25', total_requests: 2, employee_count: 1, active_employee_count: 3,
+      subscription_status: '', subscription_plan: '',
+      enterprise_pool_limit: '0', enterprise_pool_used: '0', enterprise_pool_remaining: '8.75000000',
+      enterprise_pool_exhausted: false, pool_source_status: 'available', pool_source: 'upstream balance', pool_window_type: 'balance',
+      employee_summaries: [{ employee_id: 22, email: 'staff@example.com', requests: 2, configured_credit: '0', usage_credit: '1.25', remaining_credit: '0', overage_credit: '0', recommendation: '' }],
+      usage_trend: [],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="workbench-balance-panel"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="workbench-remaining-balance"]').text()).toContain('$8.75000000')
+    expect(wrapper.text()).toContain('充值型')
+    expect(wrapper.text()).toContain('1.25')
+    expect(wrapper.text()).toContain('staff@example.com')
+    expect(wrapper.text()).not.toContain('套餐到期')
+    expect(wrapper.text()).not.toContain('周重置时间')
+    expect(wrapper.text()).not.toContain('超用量')
+    wrapper.unmount()
+  })
+
+  it('shows exhausted warning for zero balance and dash for missing balance', async () => {
+    getWorkbenchSummary.mockResolvedValueOnce({
+      billing_mode: 'balance', remaining_balance: '0',
+      total_usage_credit: '10', total_requests: 4, employee_count: 1, active_employee_count: 1,
+      subscription_status: '', subscription_plan: '',
+      enterprise_pool_limit: '0', enterprise_pool_used: '0', enterprise_pool_remaining: '0',
+      enterprise_pool_exhausted: true, pool_source_status: 'available', pool_source: 'upstream balance', pool_window_type: 'balance',
+      employee_summaries: [], usage_trend: [],
+    })
+    const zeroWrapper = mountView()
+    await flushPromises()
+    expect(zeroWrapper.get('[data-testid="workbench-remaining-balance"]').text()).toContain('$0')
+    expect(zeroWrapper.text()).toContain('余额已耗尽')
+    zeroWrapper.unmount()
+
+    getWorkbenchSummary.mockResolvedValueOnce({
+      billing_mode: 'balance', remaining_balance: null,
+      total_usage_credit: '0', total_requests: 0, employee_count: 0, active_employee_count: 1,
+      subscription_status: '', subscription_plan: '',
+      enterprise_pool_limit: '0', enterprise_pool_used: '0', enterprise_pool_remaining: '0',
+      enterprise_pool_exhausted: false, pool_source_status: 'unavailable', pool_source: 'upstream balance', pool_window_type: 'balance',
+      employee_summaries: [], usage_trend: [],
+    })
+    const missingWrapper = mountView()
+    await flushPromises()
+    expect(missingWrapper.get('[data-testid="workbench-remaining-balance"]').text()).toContain('—')
+    expect(missingWrapper.text()).toContain('未按零处理')
+    missingWrapper.unmount()
   })
 
   it('shows the recent-activity source-unavailable state without blocking the summary panels', async () => {

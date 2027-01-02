@@ -881,6 +881,7 @@ router.beforeEach(async (to, _from, next) => {
       authenticated: enterpriseAuth.isAuthenticated,
       role: enterpriseAuth.principal?.role,
       forcePasswordChange: enterpriseAuth.mustChangePassword,
+      billingMode: enterpriseAuth.billingMode,
     })
     const brandName = brandStore.activeBrand?.enterprise_name?.trim() || '企业工作台'
     document.title = resolveRouteDocumentTitle(to, brandName)

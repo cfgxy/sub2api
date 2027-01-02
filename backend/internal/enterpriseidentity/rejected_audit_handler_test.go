@@ -332,8 +332,8 @@ func TestRegisteredAdminKeyRoutesAuditPreHandlerRejections(t *testing.T) {
 					RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))},
 				}
 				mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-					WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).
-						AddRow(enterpriseID, "Acme", "acme.example.com", principalID, "active"))
+					WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).
+						AddRow(enterpriseID, "Acme", "acme.example.com", principalID, "active", "subscription"))
 				if rejection.principalType == "admin" {
 					const email = "admin@example.com"
 					const passwordHash = "admin-password-hash"

@@ -261,7 +261,7 @@ const primaryNavigation = computed(() => auth.isAdmin ? [
   { path: '/enterprise/admin/workbench', label: t('enterprise.shell.nav.workbench'), icon: 'chartBar' as const },
   { path: '/enterprise/admin/usage', label: t('enterprise.shell.nav.adminUsage'), icon: 'search' as const },
   { path: '/enterprise/admin/audit', label: t('enterprise.shell.nav.adminAudit'), icon: 'clipboard' as const },
-  { path: '/enterprise/admin/allocation', label: t('enterprise.shell.nav.allocation'), icon: 'grid' as const },
+  ...(!auth.isBalanceMode ? [{ path: '/enterprise/admin/allocation', label: t('enterprise.shell.nav.allocation'), icon: 'grid' as const }] : []),
   { path: '/enterprise/admin/employees', label: t('enterprise.shell.nav.employees'), icon: 'users' as const },
   { path: '/enterprise/admin/keys', label: t('enterprise.shell.nav.adminKeys'), icon: 'key' as const },
   { path: '/enterprise/admin/sessions', label: t('enterprise.shell.nav.sessions'), icon: 'shield' as const },
@@ -276,7 +276,7 @@ const primaryNavigation = computed(() => auth.isAdmin ? [
 const systemNavigation = computed(() => auth.isAdmin ? [
   { path: '/enterprise/admin/departments', label: t('enterprise.shell.nav.departments'), icon: 'grid' as const },
   { path: '/enterprise/admin/brand', label: t('enterprise.shell.nav.brand'), icon: 'sparkles' as const },
-  { path: '/enterprise/admin/allocation-settings', label: t('enterprise.shell.nav.systemSettings'), icon: 'cog' as const },
+  ...(!auth.isBalanceMode ? [{ path: '/enterprise/admin/allocation-settings', label: t('enterprise.shell.nav.systemSettings'), icon: 'cog' as const }] : []),
 ] : [])
 
 const isSystemSettingsRoute = computed(() => systemNavigation.value.some((item) => isActive(item.path)))

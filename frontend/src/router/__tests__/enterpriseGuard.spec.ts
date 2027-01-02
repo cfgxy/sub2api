@@ -17,4 +17,22 @@ describe('enterprise route guard', () => {
       { authenticated: true, role: 'enterprise_employee', forcePasswordChange: false },
     )).toBe('/enterprise/sessions')
   })
+
+  it('redirects balance-mode admins away from subscription-only allocation pages', () => {
+    expect(resolveEnterpriseNavigation(
+      { requiresEnterpriseAuth: true, enterpriseRole: 'admin' },
+      '/enterprise/admin/allocation',
+      { authenticated: true, role: 'enterprise_admin', forcePasswordChange: false, billingMode: 'balance' },
+    )).toBe('/enterprise/admin/workbench')
+    expect(resolveEnterpriseNavigation(
+      { requiresEnterpriseAuth: true, enterpriseRole: 'admin' },
+      '/enterprise/admin/allocation-settings',
+      { authenticated: true, role: 'enterprise_admin', forcePasswordChange: false, billingMode: 'balance' },
+    )).toBe('/enterprise/admin/workbench')
+    expect(resolveEnterpriseNavigation(
+      { requiresEnterpriseAuth: true, enterpriseRole: 'admin' },
+      '/enterprise/admin/allocation',
+      { authenticated: true, role: 'enterprise_admin', forcePasswordChange: false, billingMode: 'subscription' },
+    )).toBeNull()
+  })
 })

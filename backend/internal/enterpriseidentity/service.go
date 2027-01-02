@@ -259,6 +259,7 @@ type Principal struct {
 	Email         string `json:"email"`
 	Role          string `json:"role"`
 	ForceChange   bool   `json:"force_password_change"`
+	BillingMode   string `json:"billing_mode"`
 	AuthVersion   int64  `json:"-"`
 }
 
@@ -410,10 +411,10 @@ func requestHost(r *http.Request) string {
 func (s *Service) enterpriseByHost(ctx context.Context, host string) (*Enterprise, error) {
 	var e Enterprise
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, name, LOWER(BTRIM(portal_host)), admin_user_id, status
+		SELECT id, name, LOWER(BTRIM(portal_host)), admin_user_id, status, billing_mode
 		FROM enterprises
 		WHERE LOWER(BTRIM(portal_host)) = $1
-	`, strings.ToLower(strings.TrimSpace(host))).Scan(&e.ID, &e.Name, &e.Host, &e.AdminUserID, &e.Status)
+	`, strings.ToLower(strings.TrimSpace(host))).Scan(&e.ID, &e.Name, &e.Host, &e.AdminUserID, &e.Status, &e.BillingMode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errWrongHost
 	}
@@ -656,6 +657,9 @@ func (s *Service) ListPlatformEnterprises(ctx context.Context, search, status st
 		       e.seat_count,
 		       COALESCE((SELECT email FROM users WHERE id = e.admin_user_id), ''),
 		       COALESCE((SELECT concurrency FROM users WHERE id = e.dedicated_upstream_user_id), 0),
+		       CASE WHEN e.billing_mode = 'balance' THEN
+		           (SELECT balance::text FROM users WHERE id = e.dedicated_upstream_user_id AND deleted_at IS NULL)
+		       END,
 		       (SELECT COUNT(*) FROM enterprise_employees WHERE enterprise_id = e.id),
 		       (SELECT COUNT(*) FROM enterprise_employees WHERE enterprise_id = e.id AND status = 'active'),
 		       (SELECT COUNT(*) FROM enterprise_sessions WHERE enterprise_id = e.id AND revoked_at IS NULL AND expires_at > NOW()),
@@ -677,7 +681,7 @@ func (s *Service) ListPlatformEnterprises(ctx context.Context, search, status st
 		var adminEmail string
 		var subscriptionsJSON []byte
 		if err := rows.Scan(&item.ID, &item.Name, &item.Host, &item.DedicatedUpstreamUser, &item.BillingMode, &item.Status, &item.CreatedAt,
-			&item.SeatCount, &adminEmail, &item.DedicatedConcurrency, &item.EmployeeCount, &item.ActiveEmployeeCount, &item.ActiveSessionCount, &item.ActiveKeyCount, &subscriptionsJSON); err != nil {
+			&item.SeatCount, &adminEmail, &item.DedicatedConcurrency, &item.RemainingBalance, &item.EmployeeCount, &item.ActiveEmployeeCount, &item.ActiveSessionCount, &item.ActiveKeyCount, &subscriptionsJSON); err != nil {
 			return nil, err
 		}
 		if len(subscriptionsJSON) > 0 {
@@ -1188,6 +1192,7 @@ func (s *Service) Login(ctx context.Context, host, email, password, userAgent, i
 		return nil, errPasswordExpired
 	}
 	p.EnterpriseID = e.ID
+	p.BillingMode = e.BillingMode
 	if p.PrincipalType == "admin" {
 		p.AuthVersion = platformservice.ResolveTokenVersion(p.Email, passwordHash, 0)
 	}
@@ -1292,6 +1297,7 @@ func (s *Service) Authenticate(ctx context.Context, host, raw string) (*Claims, 
 	if !active {
 		return nil, nil, errInvalidToken
 	}
+	p.BillingMode = e.BillingMode
 	return claims, p, nil
 }
 
@@ -1406,6 +1412,7 @@ func (s *Service) Refresh(ctx context.Context, host, refresh, userAgent, ip stri
 	`, uuid.New(), e.ID, sessionID, familyID, tokenHash(nextRefresh), tokenExpires); err != nil {
 		return nil, err
 	}
+	p.BillingMode = e.BillingMode
 	pair, err := s.tokenPair(*p, sessionID, nextRefresh)
 	if err != nil {
 		return nil, err

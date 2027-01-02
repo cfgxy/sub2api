@@ -298,7 +298,7 @@ func (r *Repository) GetAllocationPolicy(ctx context.Context, requesterUserID, e
 	err := r.db.QueryRowContext(ctx, `
 		SELECT COALESCE(allow_employee_allocation_overcommit, FALSE)
 		FROM enterprises
-		WHERE id = $1 AND status = 'active'
+		WHERE id = $1 AND status = 'active' AND billing_mode = 'subscription'
 		  AND ($2 = 0 OR dedicated_upstream_user_id = $2)
 	`, enterpriseID, requesterUserID).Scan(&policy.AllowEmployeeAllocationOvercommit)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -322,7 +322,7 @@ func (r *Repository) UpdateAllocationPolicy(ctx context.Context, params UpdateAl
 	err = tx.QueryRowContext(ctx, `
 		SELECT COALESCE(allow_employee_allocation_overcommit, FALSE)
 		FROM enterprises
-		WHERE id = $1 AND status = 'active'
+		WHERE id = $1 AND status = 'active' AND billing_mode = 'subscription'
 		  AND ($2 = 0 OR dedicated_upstream_user_id = $2)
 		FOR UPDATE
 	`, params.EnterpriseID, params.RequesterUserID).Scan(&previous)
@@ -399,7 +399,7 @@ func (r *Repository) SetAllocation(ctx context.Context, params SetAllocationPara
 	var dedicatedUserID int64
 	if err = tx.QueryRowContext(ctx, `
 		SELECT dedicated_upstream_user_id FROM enterprises
-		WHERE id = $1 AND status = 'active' FOR UPDATE`, params.EnterpriseID).Scan(&dedicatedUserID); err != nil {
+		WHERE id = $1 AND status = 'active' AND billing_mode = 'subscription' FOR UPDATE`, params.EnterpriseID).Scan(&dedicatedUserID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrEnterpriseAccessDenied
 		}
@@ -834,6 +834,7 @@ func (r *Repository) GetAllocationUsageSummary(ctx context.Context, query Alloca
 		  AND subscription.id = $2
 		  AND ($5 = 0 OR enterprise.dedicated_upstream_user_id = $5)
 		  AND enterprise.status = 'active'
+		  AND enterprise.billing_mode = 'subscription'
 	`, query.EnterpriseID, query.SubscriptionID, query.EmployeeID,
 		query.WindowType, query.RequesterUserID).Scan(&currentAnchor, &authoritativeLimit)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -963,6 +964,7 @@ func (r *Repository) ListSubscriptionAllocations(ctx context.Context, query List
 		  AND subscription.id = $2
 		  AND ($3 = 0 OR enterprise.dedicated_upstream_user_id = $3)
 		  AND enterprise.status = 'active'
+		  AND enterprise.billing_mode = 'subscription'
 	`, query.EnterpriseID, query.SubscriptionID, query.RequesterUserID).Scan(&currentAnchor, &authoritativeLimit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrEnterpriseAccessDenied

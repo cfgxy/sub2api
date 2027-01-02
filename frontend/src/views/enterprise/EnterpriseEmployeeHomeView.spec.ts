@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -14,6 +15,9 @@ const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '
 const { getEmployeeHome, listEmployeeUsage } = vi.hoisted(() => ({ getEmployeeHome: vi.fn(), listEmployeeUsage: vi.fn() }))
 
 vi.mock('@/api/enterprise', () => ({
+  onEnterpriseAuthSession: vi.fn(),
+  clearEnterpriseKeyMutationRetryState: vi.fn(),
+  syncEnterpriseAuthSession: vi.fn(),
   enterpriseAPI: { getEmployeeHome, listEmployeeUsage },
 }))
 
@@ -38,6 +42,7 @@ const basePool = {
 
 describe('EnterpriseEmployeeHomeView', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     vi.resetAllMocks()
     listEmployeeUsage.mockResolvedValue({
       items: [{ request_at: new Date().toISOString(), window_anchor: new Date().toISOString(), api_key_masked: 'sk-***abcd', generation: 1, actual_cost: '0.25' }],
@@ -238,6 +243,25 @@ describe('EnterpriseEmployeeHomeView', () => {
     // 正向对照：同一断言方式确实能检出已渲染文本，证明下面的负向断言不是空断言
     expect(wrapper.text()).toContain(employeeVisible)
     expect(wrapper.text()).not.toContain(platformOnly)
+    wrapper.unmount()
+  })
+
+  it('renders personal spending summary without subscription errors in balance mode', async () => {
+    getEmployeeHome.mockResolvedValue({
+      usage: { window_type: 'balance', source_status: 'available', allocation: '0', actual_cost: '3.25', remaining: '0', overage: '0', requests: 5 },
+      enterprise_pool: { source_status: 'unavailable', pool_limit: '0', pool_used: '0', pool_remaining: '0', pool_exhausted: false },
+      recent_trend: [{ at: new Date().toISOString(), requests: 5, actual_cost: '3.25' }],
+      key: null,
+    })
+    const wrapper = mount(EnterpriseEmployeeHomeView, { global: { plugins: [router] } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="home-balance-summary"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="home-quota-comparison"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="home-source-unavailable"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('3.25')
+    expect(wrapper.text()).toContain('5')
+    expect(wrapper.text()).not.toContain('企业当前没有有效订阅')
     wrapper.unmount()
   })
 })

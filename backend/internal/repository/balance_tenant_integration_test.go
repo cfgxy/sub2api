@@ -57,6 +57,11 @@ func TestBalanceTenantLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, detail.RemainingBalance)
 	require.Equal(t, "8.75000000", *detail.RemainingBalance)
+	listed, err := svc.ListPlatformEnterprises(ctx, name, "")
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.NotNil(t, listed[0].RemainingBalance)
+	require.Equal(t, "8.75000000", *listed[0].RemainingBalance)
 	p.ExpectedAPIKeyID = first.Key.ID
 	p.Plaintext += "-next"
 	p.IdempotencyKey = "next"

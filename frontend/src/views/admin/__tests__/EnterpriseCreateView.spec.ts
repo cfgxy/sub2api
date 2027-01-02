@@ -77,10 +77,13 @@ describe('EnterpriseCreateView 搜索选人', () => {
     wrapper.unmount()
   })
 
-  it('初始空态搜索、选人、清空和重新选择均只提交真实用户 ID', async () => {
+  it('服务类型选择位于专用主账号上方，且初始空态搜索、选人、清空和重新选择均只提交真实用户 ID', async () => {
     const wrapper = mountView()
     await flushPromises()
-    const select = wrapper.findComponent(Select)
+    const billingModeEl = wrapper.get('[data-testid="enterprise-create-billing-mode"]').element
+    const accountEl = wrapper.get('[data-testid="enterprise-create-account"]').element
+    expect(billingModeEl.compareDocumentPosition(accountEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const select = wrapper.get('[data-testid="enterprise-create-account"]').findComponent(Select)
     expect(select.props('modelValue')).toBeNull()
     expect(select.props('placeholder')).toBe('按邮箱或昵称搜索')
     expect(wrapper.vm.selectedUser).toBeUndefined()

@@ -69,7 +69,9 @@
         <DataTable v-else :columns="columns" :data="items" :loading="loading" row-key="id">
           <template #cell-created_at="{ row }">{{ formatDate(row.created_at) }}</template>
           <template #cell-summary="{ row }">
-            <span v-if="row.billing_mode === 'balance'">{{ t('admin.enterprise.create.billingModeBalance') }}</span>
+            <span v-if="row.billing_mode === 'balance'" class="tabular-nums" data-testid="enterprise-list-balance">
+              {{ t('admin.enterprise.list.balanceSummary', { balance: formatRemainingBalance(row.remaining_balance) }) }}
+            </span>
             <span v-else-if="row.subscriptions?.length">{{ row.subscriptions.map(subscriptionSummary).join('；') }}</span>
             <span v-else class="text-gray-500 dark:text-dark-400" data-testid="enterprise-no-subscriptions">
               {{ t('admin.enterprise.common.noSubscriptions') }}
@@ -103,6 +105,7 @@
                 {{ t('admin.enterprise.list.changeHost') }}
               </button>
               <button
+                v-if="row.billing_mode !== 'balance'"
                 class="btn btn-ghost btn-sm"
                 :disabled="refreshingSubscriptionsID === row.id"
                 data-testid="enterprise-refresh-subscriptions"
@@ -216,6 +219,10 @@ const statusOptions = computed(() => [
   { value: 'disabled', label: enterpriseStatusLabel('disabled', t) },
 ])
 
+function formatRemainingBalance(value?: string | null) {
+  return value != null ? `$${value}` : '—'
+}
+
 function subscriptionSummary(subscription: PlatformEnterprise['subscriptions'][number]) {
   return t('admin.enterprise.list.summaryValue', { plan: subscription.plan, status: subscriptionStatusLabel(subscription.status, t) })
 }
@@ -249,22 +256,33 @@ async function askDisable(row: PlatformEnterprise) {
     appStore.showError(t('admin.enterprise.list.disableFailed'))
     return
   }
-  const subscriptionLabel = impact.subscriptions?.length
-    ? impact.subscriptions.map((subscription) => t('admin.enterprise.list.disableSubscription', {
-        plan: subscription.plan,
-        status: subscriptionStatusLabel(subscription.status, t),
-        limit: subscription.weekly_limit || t('admin.enterprise.common.notConfigured'),
-      })).join('；')
-    : t('admin.enterprise.common.noActiveSubscriptions')
   confirmTitle.value = t('admin.enterprise.list.disableTitle')
-  confirmMessage.value = t('admin.enterprise.list.disableConfirm', {
-    name: row.name,
-    subscriptions: subscriptionLabel,
-    employees: impact.employee_count,
-    activeEmployees: impact.active_employee_count,
-    sessions: impact.active_session_count,
-    keys: impact.active_key_count,
-  })
+  if (impact.billing_mode === 'balance') {
+    confirmMessage.value = t('admin.enterprise.list.disableConfirmBalance', {
+      name: row.name,
+      balance: formatRemainingBalance(impact.remaining_balance),
+      employees: impact.employee_count,
+      activeEmployees: impact.active_employee_count,
+      sessions: impact.active_session_count,
+      keys: impact.active_key_count,
+    })
+  } else {
+    const subscriptionLabel = impact.subscriptions?.length
+      ? impact.subscriptions.map((subscription) => t('admin.enterprise.list.disableSubscription', {
+          plan: subscription.plan,
+          status: subscriptionStatusLabel(subscription.status, t),
+          limit: subscription.weekly_limit || t('admin.enterprise.common.notConfigured'),
+        })).join('；')
+      : t('admin.enterprise.common.noActiveSubscriptions')
+    confirmMessage.value = t('admin.enterprise.list.disableConfirm', {
+      name: row.name,
+      subscriptions: subscriptionLabel,
+      employees: impact.employee_count,
+      activeEmployees: impact.active_employee_count,
+      sessions: impact.active_session_count,
+      keys: impact.active_key_count,
+    })
+  }
   pendingAction.value = { kind: 'disable', row }
 }
 

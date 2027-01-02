@@ -9,7 +9,7 @@ export default {
       source: { available: '可用', unavailable: '不可用' },
       allocation: { normal: '正常', overage: '超用量' },
       platform: { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', antigravity: 'Antigravity' },
-      window: { week: '按周', day: '按天', month: '按月' },
+      window: { week: '按周', day: '按天', month: '按月', balance: '充值型' },
     },
     audit: {
       event: {
@@ -48,7 +48,9 @@ export default {
       refreshSubscriptions: '刷新订阅', refreshSubscriptionsSuccess: '订阅关系已同步，已重新加载显示结果', refreshSubscriptionsFailed: '订阅关系刷新失败，请重试', refreshSubscriptionsReloadFailed: '订阅关系已同步，但刷新显示结果失败，请重试',
       disableSubscription: '{plan}（{status}，周上限 {limit}）',
       summaryValue: '{plan}（{status}）',
+      balanceSummary: '充值型 · 余额 {balance}',
       disableConfirm: '确认停用 {name}？关联订阅：{subscriptions}；员工 {employees} 人（在职 {activeEmployees} 人）；活动会话 {sessions} 个；活动 Key {keys} 个。停用会拒绝新登录、撤销活动会话并禁用活动 Key，保留历史记录。',
+      disableConfirmBalance: '确认停用 {name}？服务类型：充值型（剩余余额 {balance}）；员工 {employees} 人（在职 {activeEmployees} 人）；活动会话 {sessions} 个；活动 Key {keys} 个。停用会拒绝新登录、撤销活动会话并禁用活动 Key，保留历史记录。',
       disableTitle: '停用企业', disableReason: '平台运营确认停用', disableSuccess: '企业已停用', disableFailed: '企业停用失败',
       enableConfirm: '确认启用 {name}？启用后恢复门户登录；停用期间被撤销的会话、已禁用的 Key 分配不会自动恢复，需管理员按需重新分配。',
       enableTitle: '启用企业', enableReason: '平台运营确认启用', enableSuccess: '企业已启用', enableFailed: '企业启用失败',

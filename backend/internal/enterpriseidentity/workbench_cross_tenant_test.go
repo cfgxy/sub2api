@@ -36,6 +36,9 @@ func TestWorkbenchUsageIgnoresForgedEnterpriseIdentifierInQuery(t *testing.T) {
 	handler := &WorkbenchHandler{owner: &Handler{service: service}}
 	router := mountWorkbenchWithClaims(handler, &Claims{EnterpriseID: 7, Role: "enterprise_admin"})
 	anchor := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
+	mock.ExpectQuery(`SELECT billing_mode FROM enterprises WHERE id = \$1`).
+		WithArgs(int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"billing_mode"}).AddRow("subscription"))
 	expectCurrentEnterpriseWeek(mock, 7, 55, anchor)
 
 	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM enterprise_usage_attributions`).

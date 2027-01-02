@@ -267,6 +267,18 @@ describe('EnterpriseLayout（L1 外壳重制）', () => {
     expect(wrapper.get('h1').text()).toBe('个人概览')
   })
 
+  it('充值型管理员隐藏额度分配与系统设置超额策略入口，保留部门与品牌', async () => {
+    const { wrapper, auth } = mountShell('enterprise_admin')
+    auth.principal = { ...auth.principal!, billing_mode: 'balance' }
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('a[href="/enterprise/admin/allocation"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="system-settings-menu-toggle"]').trigger('click')
+    expect(wrapper.find('a[href="/enterprise/admin/departments"]').exists()).toBe(true)
+    expect(wrapper.find('a[href="/enterprise/admin/brand"]').exists()).toBe(true)
+    expect(wrapper.find('a[href="/enterprise/admin/allocation-settings"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   describe.each([['enterprise_admin', 'Enterprise management', 'Enterprise admin'], ['employee', 'Personal', 'Enterprise employee']] as const)(
     'en 语言下（%s）外壳不出现任何中文',
     (role, section, roleLabel) => {

@@ -297,6 +297,26 @@ func TestEmployeeHomeComposesPersonalPoolAndRecentTrendWithoutFabricatingData(t 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestEmployeeQuotaSnapshotSkipsPoolLookupInBalanceMode(t *testing.T) {
+	svc, mock := newMockService(t)
+	h := NewHandler(svc, nil, nil, nil)
+	mock.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM enterprise_employees`).WithArgs(int64(11), int64(22)).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(`SELECT enterprise_subscription\.id, upstream_subscription\.weekly_window_start`).WithArgs(int64(11)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "weekly_window_start"}))
+	mock.ExpectQuery(`SELECT COALESCE\(SUM\(l.actual_cost\).*e.billing_mode='balance'`).WithArgs(int64(11), int64(22)).
+		WillReturnRows(sqlmock.NewRows([]string{"actual_cost", "requests"}).AddRow("3.50000000", int64(4)))
+
+	usage, pool, err := h.employeeQuotaSnapshot(context.Background(), 11, 22)
+	require.NoError(t, err)
+	require.Equal(t, "balance", usage.WindowType)
+	require.Equal(t, "available", usage.SourceStatus)
+	require.Equal(t, "3.50000000", usage.ActualCost)
+	require.Equal(t, int64(4), usage.Requests)
+	require.Empty(t, pool.UnavailableReason)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestEmployeeQuotaSnapshotHidesMixedWeeklyWindows(t *testing.T) {
 	svc, mock := newMockService(t)
 	usageAnchor := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
@@ -455,7 +475,7 @@ func TestRegisteredAdminKeyRevokeRateLimitFailsClosedBeforeStore(t *testing.T) {
 	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(svc.secret)
 	require.NoError(t, err)
 	mock.ExpectQuery("SELECT id, name, LOWER.*FROM enterprises").WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectQuery("SELECT users.email, users.password_hash, users.status").WithArgs(int64(1), int64(5)).
 		WillReturnRows(sqlmock.NewRows([]string{"email", "password_hash", "status"}).AddRow(email, passwordHash, "active"))
 	mock.ExpectQuery("SELECT EXISTS").WithArgs(int64(1), "session-1").

@@ -168,12 +168,12 @@ func TestUpdateEnterpriseHostOldHostStopsResolvingNewHostResolves(t *testing.T) 
 		WillReturnResult(sqlmock.NewResult(5, 1))
 	mock.ExpectCommit()
 	// 旧 Host 解析：无行 → errWrongHost
-	mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status\s+FROM enterprises\s+WHERE LOWER\(BTRIM\(portal_host\)\) = \$1`).
+	mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status, billing_mode\s+FROM enterprises\s+WHERE LOWER\(BTRIM\(portal_host\)\) = \$1`).
 		WithArgs("old.example.com").WillReturnError(sql.ErrNoRows)
 	// 新 Host 解析：命中 active 企业
-	mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status\s+FROM enterprises\s+WHERE LOWER\(BTRIM\(portal_host\)\) = \$1`).
+	mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status, billing_mode\s+FROM enterprises\s+WHERE LOWER\(BTRIM\(portal_host\)\) = \$1`).
 		WithArgs("new.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(int64(7), "Acme", "new.example.com", int64(99), "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(int64(7), "Acme", "new.example.com", int64(99), "active", "subscription"))
 
 	require.NoError(t, svc.UpdateEnterpriseHost(context.Background(), 7, 1, "new.example.com", "平台运营修改入口域名"))
 	_, oldHostErr := svc.enterpriseByHost(context.Background(), "old.example.com")

@@ -53,18 +53,24 @@ func TestListPlatformEnterprisesIncludesSubscriptionsSameAsDetail(t *testing.T) 
 			"weekly_window_start": anchor, "starts_at": createdAt, "expires_at": anchor.AddDate(0, 0, 7)},
 	})
 	require.NoError(t, err)
-	columns := []string{"id", "name", "host", "dedicated", "billing_mode", "status", "created_at", "seat_count", "admin_email", "concurrency", "employees", "active_employees", "sessions", "keys", "subscriptions"}
+	columns := []string{"id", "name", "host", "dedicated", "billing_mode", "status", "created_at", "seat_count", "admin_email", "concurrency", "remaining_balance", "employees", "active_employees", "sessions", "keys", "subscriptions"}
 	mock.ExpectQuery(`(?s)SELECT e\.id.*jsonb_agg.*es\.enterprise_id = e\.id.*FROM enterprises AS e`).
 		WillReturnRows(sqlmock.NewRows(columns).
-			AddRow(int64(7), "Acme", "acme.example.com", int64(99), "subscription", "active", createdAt, 5, "admin@example.com", 5, int64(12), int64(10), int64(3), int64(8), subscriptions).
-			AddRow(int64(8), "Beta", "beta.example.com", int64(98), "balance", "active", createdAt, 1, "", 1, int64(0), int64(0), int64(0), int64(0), []byte("[]")))
+			AddRow(int64(7), "Acme", "acme.example.com", int64(99), "subscription", "active", createdAt, 5, "admin@example.com", 5, nil, int64(12), int64(10), int64(3), int64(8), subscriptions).
+			AddRow(int64(8), "Beta", "beta.example.com", int64(98), "balance", "active", createdAt, 1, "", 1, "12.34567890", int64(0), int64(0), int64(0), int64(0), []byte("[]")).
+			AddRow(int64(9), "Gamma", "gamma.example.com", int64(97), "balance", "active", createdAt, 1, "", 1, nil, int64(0), int64(0), int64(0), int64(0), []byte("[]")))
 
 	items, err := svc.ListPlatformEnterprises(context.Background(), "", "")
 
 	require.NoError(t, err)
-	require.Len(t, items, 2)
+	require.Len(t, items, 3)
 	require.Equal(t, "subscription", items[0].BillingMode)
+	require.Nil(t, items[0].RemainingBalance)
 	require.Equal(t, "balance", items[1].BillingMode)
+	require.NotNil(t, items[1].RemainingBalance)
+	require.Equal(t, "12.34567890", *items[1].RemainingBalance)
+	require.Equal(t, "balance", items[2].BillingMode)
+	require.Nil(t, items[2].RemainingBalance)
 	require.Len(t, items[0].Subscriptions, 1)
 	require.Equal(t, int64(41), items[0].Subscriptions[0].ID)
 	require.Equal(t, "active", items[0].Subscriptions[0].Status)

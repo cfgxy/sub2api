@@ -15,7 +15,15 @@ export const useEnterpriseAuthStore = defineStore('enterprise-auth', () => {
 
   const isAuthenticated = computed(() => !!accessToken.value && !!refreshToken.value && !!principal.value)
   const isAdmin = computed(() => principal.value?.role === 'enterprise_admin')
+  const billingMode = computed<'subscription' | 'balance'>(() => principal.value?.billing_mode === 'balance' ? 'balance' : 'subscription')
+  const isBalanceMode = computed(() => billingMode.value === 'balance')
   const mustChangePassword = computed(() => principal.value?.force_password_change === true)
+
+  function syncBillingMode(mode?: 'subscription' | 'balance') {
+    if (!mode || !principal.value || principal.value.billing_mode === mode) return
+    principal.value = { ...principal.value, billing_mode: mode }
+    localStorage.setItem(PRINCIPAL_KEY, JSON.stringify(principal.value))
+  }
 
   function applySession(pair: EnterpriseTokenPair) {
     accessToken.value = pair.access_token
@@ -72,5 +80,5 @@ export const useEnterpriseAuthStore = defineStore('enterprise-auth', () => {
     }
   }
 
-  return { accessToken, principal, initialized, isAuthenticated, isAdmin, mustChangePassword, restore, login, logout, clear, changeInitialPassword }
+  return { accessToken, principal, initialized, isAuthenticated, isAdmin, billingMode, isBalanceMode, mustChangePassword, restore, login, logout, clear, changeInitialPassword, syncBillingMode }
 })

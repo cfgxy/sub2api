@@ -91,18 +91,18 @@ func TestResetPasswordAcceptsEightCharacters(t *testing.T) {
 	svc, mock := newMockService(t)
 	ctx := WithAuditActor(context.Background(), "enterprise_test")
 
-	mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status`).
+	mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status, billing_mode`).
 		WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectExec(`INSERT INTO enterprise_audit_events`).
 		WithArgs(int64(1), "password.reset", "employee", nil, sqlmock.AnyArg(), "enterprise_test").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	require.ErrorContains(t, svc.ResetPassword(ctx, "acme.example.com", "one-time-token", "Ab1cd12"), "WEAK_PASSWORD")
 	require.NoError(t, mock.ExpectationsWereMet())
 
-	mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status`).
+	mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status, billing_mode`).
 		WithArgs("acme.example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 	mock.ExpectBegin()
 	mock.ExpectQuery(`^SELECT reset\.id, reset\.employee_id`).
 		WithArgs(int64(1), tokenHash("one-time-token")).
@@ -232,7 +232,7 @@ func TestAuthenticateMiddlewareUsesDatabaseForceChangeTruth(t *testing.T) {
 
 			mock.ExpectQuery(`SELECT id, name, LOWER\(BTRIM\(portal_host\)\), admin_user_id, status`).
 				WithArgs("acme.example.com").
-				WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status"}).AddRow(1, "Acme", "acme.example.com", 5, "active"))
+				WillReturnRows(sqlmock.NewRows([]string{"id", "name", "host", "admin_user_id", "status", "billing_mode"}).AddRow(1, "Acme", "acme.example.com", 5, "active", "subscription"))
 			mock.ExpectQuery(`SELECT current_email, status, auth_version, must_change_password`).
 				WithArgs(int64(1), int64(2)).
 				WillReturnRows(sqlmock.NewRows([]string{"current_email", "status", "auth_version", "must_change_password"}).

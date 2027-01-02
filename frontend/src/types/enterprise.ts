@@ -7,6 +7,7 @@ export interface EnterprisePrincipal {
   email: string
   role: EnterpriseRole
   force_password_change: boolean
+  billing_mode?: 'subscription' | 'balance'
 }
 
 export interface EnterpriseTokenPair {
@@ -54,7 +55,7 @@ export interface EnterpriseEmployeeDetail extends EnterpriseEmployee {
 
 export interface EnterpriseEmployeeUsageSummary {
   subscription_id?: number
-  window_type: 'week'
+  window_type: 'week' | 'balance'
   window_anchor?: string
   source_status: 'available' | 'unavailable'
   unavailable_reason?: 'subscription_expired' | 'no_active_subscription' | 'data_unavailable' | 'window_mismatch'
@@ -326,6 +327,8 @@ export interface EnterpriseEmployeeKeyMutationResult {
 }
 
 export interface EnterpriseWorkbenchSummary {
+  billing_mode?: 'subscription' | 'balance'
+  remaining_balance?: string | null
   total_usage_credit: string
   total_requests: number
   employee_count: number
@@ -377,8 +380,8 @@ export interface EnterpriseWorkbenchUsageRow {
   api_key_id: number
   api_key_masked: string
   model?: string
-  window_type: 'day' | 'week' | 'month'
-  window_anchor: string
+  window_type: 'day' | 'week' | 'month' | 'balance'
+  window_anchor?: string | null
   request_at: string
   classification: 'employee' | 'controlled_external'
   assignment_generation: number

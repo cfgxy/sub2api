@@ -20,7 +20,12 @@ const usageViewSource = readFileSync(
 const { getWorkbenchSummary, listWorkbenchUsage, listDepartments, listEmployees } = vi.hoisted(() => ({
   getWorkbenchSummary: vi.fn(), listWorkbenchUsage: vi.fn(), listDepartments: vi.fn(), listEmployees: vi.fn(),
 }))
-vi.mock('@/api/enterprise', () => ({ enterpriseAPI: { getWorkbenchSummary, listWorkbenchUsage, listDepartments, listEmployees } }))
+vi.mock('@/api/enterprise', () => ({
+  onEnterpriseAuthSession: vi.fn(),
+  clearEnterpriseKeyMutationRetryState: vi.fn(),
+  syncEnterpriseAuthSession: vi.fn(),
+  enterpriseAPI: { getWorkbenchSummary, listWorkbenchUsage, listDepartments, listEmployees },
+}))
 
 const summary = {
   total_usage_credit: '2.75', total_requests: 1, employee_count: 1, active_employee_count: 1,
@@ -94,6 +99,28 @@ describe('EnterpriseAdminUsageView', () => {
 
     expect(wrapper.html()).not.toContain('0.00000000')
     expect(wrapper.html()).not.toContain('text-red-600')
+    wrapper.unmount()
+  })
+
+  it('renders balance overview and hides weekly filter and quota columns in balance mode', async () => {
+    getWorkbenchSummary.mockResolvedValueOnce({
+      ...summary,
+      billing_mode: 'balance', remaining_balance: '15.25000000',
+      total_usage_credit: '4.75', total_requests: 3, employee_count: 1, active_employee_count: 2,
+      pool_source: 'upstream balance', pool_window_type: 'balance',
+      employee_summaries: [{ employee_id: 22, email: 'staff@example.com', requests: 3, configured_credit: '0', usage_credit: '4.75', remaining_credit: '0', overage_credit: '0', recommendation: '' }],
+    })
+    listWorkbenchUsage.mockResolvedValueOnce(page([{
+      ...row, window_type: 'balance', window_anchor: null, configured_credit: '0', usage_credit: '1.50',
+    }], 1))
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="admin-usage-balance-overview"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('$15.25000000')
+    expect(wrapper.text()).toContain('筛选范围消费金额')
+    expect(wrapper.text()).not.toContain('总池已用额度')
+    expect(wrapper.text()).not.toContain('按周')
     wrapper.unmount()
   })
 
