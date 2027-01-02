@@ -39,7 +39,7 @@
             <div class="card p-4">
               <p class="text-xs text-gray-500 dark:text-dark-400">企业剩余余额</p>
               <p class="mt-2 text-xl font-bold tabular-nums" :class="balanceExhausted ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'">
-                {{ summary?.remaining_balance != null ? `$${summary.remaining_balance}` : '—' }}
+                {{ formatEnterpriseCurrencyOrDash(summary?.remaining_balance) }}
               </p>
               <p class="mt-1 text-xs" :class="balanceExhausted ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'">
                 {{ balanceExhausted ? '余额已耗尽，请联系平台充值' : summary?.remaining_balance != null ? '专属主账号实时余额' : '暂无法获取余额' }}
@@ -78,7 +78,10 @@
               <div v-if="topEmployees.length" class="space-y-3">
                 <div v-for="item in topEmployees" :key="item.employee_id" class="min-w-0 border-b border-gray-200 pb-2 text-sm dark:border-dark-700">
                   <template v-if="isBalanceMode">
-                    <div class="flex flex-wrap justify-between gap-2"><span class="break-all font-medium text-gray-900 dark:text-white">{{ item.email }}</span><span class="tabular-nums text-gray-900 dark:text-white">{{ formatEnterpriseAmount(item.usage_credit) }}</span></div>
+                    <p class="break-all font-medium text-gray-900 dark:text-white">{{ item.email }}</p>
+                    <dl class="mt-2 grid grid-cols-2 gap-2">
+                      <EnterpriseBalanceMetrics v-bind="{ allocation: item.configured_credit, used: item.usage_credit, remaining: item.remaining_credit, overage: item.overage_credit }" />
+                    </dl>
                     <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ item.requests }} 次请求</p>
                   </template>
                   <template v-else>
@@ -98,6 +101,8 @@
           <DataTable v-else :columns="columns" :data="usage.items" :loading="usageLoading" row-key="attribution_id">
             <template #cell-request_at="{ value }">{{ formatDate(value) }}</template>
             <template #cell-employee_email="{ value }"><span class="break-all">{{ value || '未归属员工' }}</span></template>
+            <template #cell-usage_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
+            <template #cell-configured_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
             <template #cell-model="{ value }">{{ value || '未记录' }}</template>
             <template #cell-window_type="{ value }">{{ windowTypeLabel(value, t) }}</template>
             <template #cell-classification="{ value }">{{ value === 'employee' ? '员工' : value === 'controlled_external' ? '受控外部' : '未知归属' }}</template>
@@ -127,7 +132,8 @@ import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
 import { enterpriseAPI } from '@/api/enterprise'
-import { formatEnterpriseAmount } from '@/utils/enterpriseAmounts'
+import EnterpriseBalanceMetrics from '@/components/enterprise/EnterpriseBalanceMetrics.vue'
+import { formatEnterpriseAmount, formatEnterpriseCurrencyOrDash } from '@/utils/enterpriseAmounts'
 import { sourceStatusLabel, windowTypeLabel } from '@/utils/enterpriseDisplay'
 import type { Column } from '@/components/common/types'
 import type { EnterpriseDepartment, EnterpriseEmployee, EnterprisePaginated, EnterpriseWorkbenchSummary, EnterpriseWorkbenchUsageRow } from '@/types/enterprise'
@@ -145,7 +151,7 @@ const balanceExhausted = computed(() => {
 })
 const columns = computed<Column[]>(() => isBalanceMode.value ? [
   { key: 'request_at', label: '请求时间' }, { key: 'employee_email', label: '员工邮箱' }, { key: 'api_key_masked', label: 'Key' },
-  { key: 'model', label: '模型' }, { key: 'usage_credit', label: terms.value.actualCost }, { key: 'classification', label: '归属' }
+  { key: 'model', label: '模型' }, { key: 'usage_credit', label: terms.value.actualCost }, { key: 'configured_credit', label: terms.value.allocation }, { key: 'classification', label: '归属' }
 ] : [
   { key: 'request_at', label: '请求时间' }, { key: 'employee_email', label: '员工邮箱' }, { key: 'api_key_masked', label: 'Key' },
   { key: 'model', label: '模型' }, { key: 'window_type', label: '窗口' }, { key: 'usage_credit', label: terms.value.actualCost },

@@ -110,7 +110,10 @@
           />
         </div>
         <template v-else>
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <dl v-if="usageSummary?.billing_mode === 'balance'" class="card grid grid-cols-2 gap-4 p-4 sm:grid-cols-4" data-testid="employee-balance-metrics">
+            <EnterpriseBalanceMetrics v-bind="{ allocation: employeeSummary?.configured_credit, used: employeeSummary?.usage_credit, remaining: employeeSummary?.remaining_credit, overage: employeeSummary?.overage_credit }" />
+          </dl>
+          <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div class="card p-4">
               <p class="text-xs font-medium text-gray-500 dark:text-dark-400">请求数</p>
               <p class="mt-2 text-xl font-bold text-gray-900 dark:text-white">
@@ -133,6 +136,7 @@
           <div class="card">
             <DataTable :columns="usageColumns" :data="usage.items" :loading="usageLoading" row-key="attribution_id">
               <template #cell-request_at="{ value }">{{ formatDate(value) }}</template>
+              <template #cell-usage_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
               <template #cell-window_type="{ value }">{{ windowTypeLabel(value, t) }}</template>
               <template #cell-classification="{ value }">
                 {{ value === 'employee' ? '员工' : '受控外部' }}
@@ -333,6 +337,7 @@ import {
   isEnterpriseEmployeeVersionConflict,
   isEnterpriseKeyMutationStateConflict
 } from '@/api/enterprise'
+import EnterpriseBalanceMetrics from '@/components/enterprise/EnterpriseBalanceMetrics.vue'
 import { formatEnterpriseAmount } from '@/utils/enterpriseAmounts'
 import { auditActorLabel, auditEventLabel, employeeStatusLabel, keyStatusLabel, windowTypeLabel } from '@/utils/enterpriseDisplay'
 import type { Column } from '@/components/common/types'
@@ -408,12 +413,8 @@ const tabs = [
 
 const employeeStatusText = (value: string) => employeeStatusLabel(value, t)
 const keyStatusText = (value: string) => keyStatusLabel(value, t)
-const employeeConfiguredCredit = computed(() =>
-  formatEnterpriseAmount(
-    usageSummary.value?.employee_summaries?.find((item) => item.employee_id === employeeId.value)
-      ?.configured_credit,
-  ),
-)
+const employeeSummary = computed(() => usageSummary.value?.employee_summaries.find((item) => item.employee_id === employeeId.value))
+const employeeConfiguredCredit = computed(() => formatEnterpriseAmount(employeeSummary.value?.configured_credit))
 const avatarLetter = computed(() => detail.value?.email?.[0]?.toUpperCase() || '?')
 const formatDate = (value?: string) =>
   value ? new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : '-'

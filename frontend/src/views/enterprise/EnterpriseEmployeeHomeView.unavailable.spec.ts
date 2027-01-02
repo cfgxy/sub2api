@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -88,7 +89,7 @@ describe('EnterpriseEmployeeHomeView — 真实 axios 拦截器路径下的「�
       '/enterprise/home': () => ({ status: 200, data: homePayload }),
       '/enterprise/usage/me/details': () => ({ status: 500 }),
     })
-    const wrapper = mount(EnterpriseEmployeeHomeView, { global: { plugins: [router] } })
+    const wrapper = mount(EnterpriseEmployeeHomeView, { global: { plugins: [router, createPinia()] } })
     await flushPromises()
 
     expect(window.location.href).not.toContain('/enterprise/session-states')
@@ -102,7 +103,7 @@ describe('EnterpriseEmployeeHomeView — 真实 axios 拦截器路径下的「�
       '/enterprise/home': () => ({ status: 200, data: homePayload }),
       '/enterprise/usage/me/details': () => ({ status: 401, data: {} }),
     })
-    const wrapper = mount(EnterpriseEmployeeHomeView, { global: { plugins: [router] } })
+    const wrapper = mount(EnterpriseEmployeeHomeView, { global: { plugins: [router, createPinia()] } })
     await flushPromises()
 
     expect(window.location.href).toContain('/enterprise/session-states?state=session-expired')

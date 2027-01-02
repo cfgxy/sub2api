@@ -77,9 +77,10 @@ type InflightReservation struct {
 	amount    float64
 	ttl       time.Duration
 	// scopes 是同一金额在订阅 / API Key 维度登记的预留（与余额维度共用 requestID），不续期。
-	scopeCache InflightScopeReservationCache
-	scopes     []string
-	employee   *EnterpriseEmployeeUsageReservation
+	scopeCache                   InflightScopeReservationCache
+	scopes                       []string
+	employee                     *EnterpriseEmployeeUsageReservation
+	keepRenewalThroughSettlement bool
 
 	refs               atomic.Int64
 	releaseOnce        sync.Once
@@ -209,7 +210,9 @@ func (r *InflightReservation) HandlerDone() {
 		return
 	}
 	r.stopOnce.Do(func() {
-		r.stopRenewal()
+		if !r.keepRenewalThroughSettlement {
+			r.stopRenewal()
+		}
 		r.decRef()
 	})
 }
@@ -316,6 +319,14 @@ func (r *InflightReservation) startRenewal(renewer InflightBalanceReservationRen
 			case <-ticker.C:
 				ctx, cancel := context.WithTimeout(context.Background(), inflightReservationRenewTimeout)
 				alive, err := renewer.RenewInflightBalance(ctx, r.userID, r.requestID, r.ttl)
+				if scopeRenewer, ok := r.scopeCache.(inflightScopeRenewer); r.keepRenewalThroughSettlement && ok && alive && err == nil {
+					for _, scope := range r.scopes {
+						alive, err = scopeRenewer.RenewInflightScope(ctx, scope, r.requestID, r.ttl)
+						if !alive || err != nil {
+							break
+						}
+					}
+				}
 				cancel()
 				if err != nil {
 					logger.LegacyPrintf("service.billing_cache", "Warning: inflight reservation renew failed for user %d: %v", r.userID, err)

@@ -16,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/group"
 	"github.com/Wei-Shaw/sub2api/ent/schema/mixins"
 	"github.com/Wei-Shaw/sub2api/ent/user"
+	"github.com/Wei-Shaw/sub2api/internal/enterprise"
 	"github.com/Wei-Shaw/sub2api/internal/enterpriseallocation"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
@@ -288,6 +289,24 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 		return nil, err
 	}
 	return apiKeyEntityToService(m), nil
+}
+
+func (r *apiKeyRepository) SyncEnterpriseEmployeeBalanceState(ctx context.Context, identity *service.EnterpriseUsageAttributionIdentity, userID int64) (*service.EnterpriseBalanceState, error) {
+	if r.sql == nil || identity == nil || !identity.BalanceMode {
+		return nil, service.ErrInsufficientBalance
+	}
+	var state service.EnterpriseBalanceState
+	err := scanSingleRow(ctx, r.sql, `WITH usage AS (`+enterprise.BalanceUsage+`)
+		SELECT u.balance::text, COALESCE(a.amount,0)::text, COALESCE(s.used,0)::text
+		FROM enterprises e JOIN users u ON u.id=e.dedicated_upstream_user_id AND u.deleted_at IS NULL
+		LEFT JOIN enterprise_balance_allocations a ON a.enterprise_id=e.id AND a.employee_id=$2
+		LEFT JOIN usage s ON s.employee_id=$2
+		WHERE e.id=$1 AND u.id=$3 AND e.status='active' AND e.billing_mode='balance'`,
+		[]any{identity.EnterpriseID, identity.EmployeeID, userID}, &state.Balance, &state.Allocated, &state.Settled)
+	if err != nil {
+		return nil, err
+	}
+	return &state, nil
 }
 
 // ResolveEnterpriseUsageAttributionIdentity 在最终校验候选凭据的同一读取快照内冻结企业归属。

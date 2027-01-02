@@ -26,10 +26,7 @@
         <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.home.balanceHint') }}</span>
       </div>
       <dl class="grid grid-cols-2 gap-x-6 gap-y-4 sm:max-w-md">
-        <div>
-          <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.home.balanceActualCost') }}</dt>
-          <dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ formatEnterpriseAmount(usage?.actual_cost) }}</dd>
-        </div>
+        <EnterpriseBalanceMetrics v-bind="{ allocation: usage?.allocation, used: usage?.actual_cost, remaining: usage?.remaining, overage: usage?.overage }" />
         <div>
           <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.common.requests') }}</dt>
           <dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ usage?.requests ?? 0 }}</dd>
@@ -187,7 +184,7 @@
           <span
             class="w-full max-w-[44px] rounded-t bg-primary-500"
             :style="{ height: `${trendHeight(point.requests)}%` }"
-            :title="t('enterprise.usage.trendTooltip', { date: formatDate(point.at), count: point.requests, cost: point.actual_cost })"
+            :title="t('enterprise.usage.trendTooltip', { date: formatDate(point.at), count: point.requests, cost: formatEnterpriseAmount(point.actual_cost) })"
           />
           <small class="whitespace-nowrap text-[10px] text-gray-500 dark:text-dark-400">{{ trendLabel(point.at) }}</small>
         </div>
@@ -200,6 +197,7 @@
         <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.usage.detailNote') }}</span>
       </div>
       <DataTable :columns="detailColumns" :data="records.items" :loading="detailLoading" :row-key="detailRowKey">
+        <template #cell-actual_cost="{ value }">{{ formatEnterpriseAmount(value) }}</template>
         <template #cell-request_at="{ row }">{{ formatDate(row.request_at) }}</template>
         <template #empty>
           <p class="text-sm text-gray-500 dark:text-dark-400" data-testid="usage-detail-empty">
@@ -232,6 +230,7 @@ import type { Column } from '@/components/common/types'
 import { enterpriseAPI } from '@/api/enterprise'
 import { useAppStore } from '@/stores/app'
 import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
+import EnterpriseBalanceMetrics from '@/components/enterprise/EnterpriseBalanceMetrics.vue'
 import { formatEnterpriseAmount } from '@/utils/enterpriseAmounts'
 import { sourceStatusLabel } from '@/utils/enterpriseDisplay'
 import { formatDate } from '@/utils/format'

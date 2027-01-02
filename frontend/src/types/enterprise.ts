@@ -329,6 +329,10 @@ export interface EnterpriseEmployeeKeyMutationResult {
 export interface EnterpriseWorkbenchSummary {
   billing_mode?: 'subscription' | 'balance'
   remaining_balance?: string | null
+  allocated_total?: string
+  allocated_remaining_total?: string
+  unallocated_balance?: string | null
+  total_overage_credit?: string
   total_usage_credit: string
   total_requests: number
   employee_count: number
@@ -399,6 +403,33 @@ export interface EnterpriseWorkbenchAuditEvent {
   payload: Record<string, unknown>
   actor_ref: string
   created_at: string
+}
+
+export interface EnterpriseBalanceAllocation {
+  employee_id: number
+  email: string
+  employee_status: string
+  department_id: number | null
+  allocation_id: number | null
+  version: number
+  configured_credit: string
+  usage_credit: string
+  remaining_credit: string
+  overage_credit: string
+  updated_at: string | null
+}
+
+export interface EnterpriseBalanceAllocations {
+  enterprise_id: number
+  billing_mode: 'balance'
+  remaining_balance: string | null
+  balance_source_status: 'available' | 'unavailable'
+  allocated_total: string
+  allocated_remaining_total: string
+  unallocated_balance: string | null
+  total_usage_credit: string
+  total_overage_credit: string
+  items: EnterpriseBalanceAllocation[]
 }
 
 export interface EnterpriseAllocationListItem {

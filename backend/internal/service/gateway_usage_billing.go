@@ -176,7 +176,7 @@ type postUsageBillingParams struct {
 var ErrSimpleModeKeyRateLimitBillingUnavailable = errors.New("simple mode api key rate-limit billing unavailable")
 
 func simpleModeKeyRateLimitBillingEnabled(cfg *config.Config, apiKey *APIKey) bool {
-	return cfg != nil && cfg.RunMode == config.RunModeSimple && apiKey != nil && apiKey.HasRateLimits() &&
+	return !apiKey.IsEnterpriseBalance() && cfg != nil && cfg.RunMode == config.RunModeSimple && apiKey != nil && apiKey.HasRateLimits() &&
 		(cfg.SimpleModeKeyRateLimitEnabled || apiKey.EnterpriseEmployeeWeeklyLimit)
 }
 
@@ -403,7 +403,11 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 		}
 	}
 
-	if p.SimpleModeKeyRateLimitOnly {
+	cmd.DisallowBalanceOverdraft = p.APIKey.IsEnterpriseBalance() || (usageLog != nil && usageLog.EnterpriseAttribution != nil && usageLog.EnterpriseAttribution.SubscriptionID == 0)
+	if cmd.DisallowBalanceOverdraft {
+		cmd.SubscriptionID = nil
+	}
+	if p.SimpleModeKeyRateLimitOnly && !cmd.DisallowBalanceOverdraft {
 		if p.Cost.ActualCost > 0 && p.APIKey.HasRateLimits() {
 			cmd.APIKeyRateLimitCost = p.Cost.ActualCost
 		}
@@ -415,7 +419,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	// user-specific) rate multiplier consumes subscription quota at the expected
 	// speed. TotalCost remains the raw (pre-multiplier) value; downstream guards
 	// on "> 0" still correctly skip free subscriptions (RateMultiplier == 0).
-	if p.IsSubscriptionBill && p.Subscription != nil && p.Cost.TotalCost > 0 {
+	if !cmd.DisallowBalanceOverdraft && p.IsSubscriptionBill && p.Subscription != nil && p.Cost.TotalCost > 0 {
 		cmd.SubscriptionID = &p.Subscription.ID
 		cmd.SubscriptionCost = p.Cost.ActualCost
 	} else if p.Cost.ActualCost > 0 {
@@ -456,6 +460,9 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		cmd.Normalize()
 	}
 	if cmd == nil || cmd.RequestID == "" || repo == nil {
+		if cmd != nil && cmd.DisallowBalanceOverdraft {
+			return false, ErrBillingServiceUnavailable
+		}
 		if p.SimpleModeKeyRateLimitOnly {
 			return false, ErrSimpleModeKeyRateLimitBillingUnavailable
 		}
@@ -494,6 +501,14 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return false, nil
 	}
 
+	if cmd.DisallowBalanceOverdraft && result.BalanceOverdrafted {
+		slog.Warn("enterprise balance deduction capped at zero", "user_id", cmd.UserID, "actual_cost", cmd.BalanceCost)
+		if deps.billingCacheService != nil && deps.billingCacheService.cache != nil {
+			if err := deps.billingCacheService.cache.SetUserBalance(billingCtx, cmd.UserID, 0); err != nil {
+				slog.Warn("failed to cache exhausted enterprise balance", "user_id", cmd.UserID, "error", err)
+			}
+		}
+	}
 	invalidateUsageBillingAuthCache(billingCtx, p, result)
 
 	finalizePostUsageBilling(billingCtx, p, deps, result)
@@ -645,6 +660,9 @@ func syncBalanceCacheAfterDeduction(ctx context.Context, p *postUsageBillingPara
 		return
 	}
 	if result != nil && result.NewBalance != nil && deps.billingCacheService.balanceBelowEligibilityThreshold(*result.NewBalance) {
+		if result.BalanceOverdrafted && p.APIKey.IsEnterpriseBalance() {
+			return
+		}
 		if err := deps.billingCacheService.InvalidateUserBalance(ctx, p.User.ID); err != nil {
 			slog.Warn("invalidate balance cache after exhausted deduction failed",
 				"user_id", p.User.ID,
@@ -1072,7 +1090,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	}
 
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
-	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
+	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly && !apiKey.IsEnterpriseBalance() {
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.gateway")
 		logger.LegacyPrintf("service.gateway", "[SIMPLE MODE] Usage recorded (not billed): user=%d, tokens=%d", usageLog.UserID, usageLog.TotalTokens())
 		s.deferredService.ScheduleLastUsedUpdate(account.ID)

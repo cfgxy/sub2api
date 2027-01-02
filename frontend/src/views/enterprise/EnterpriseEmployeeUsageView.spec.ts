@@ -79,7 +79,7 @@ describe('EnterpriseEmployeeUsageView', () => {
     wrapper.unmount()
   })
 
-  it('rounds overview figures while retaining full precision in the usage-detail table', async () => {
+  it('rounds both overview amounts and the usage-detail cell to two decimals', async () => {
     getEmployeeUsage.mockResolvedValue({
       usage: { ...baseUsage, allocation: '12.34567890', actual_cost: '2.99999999', remaining: '9.34567890', overage: '0.00499999' },
       enterprise_pool: { ...basePool, pool_limit: '100.12345678', pool_used: '30.98765432', pool_remaining: '69.13580246' },
@@ -95,7 +95,8 @@ describe('EnterpriseEmployeeUsageView', () => {
     expect(wrapper.text()).toContain('100.12')
     expect(wrapper.text()).not.toContain('12.34567890')
     expect(wrapper.text()).not.toContain('100.12345678')
-    expect(wrapper.text()).toContain('0.00000001')
+    expect(wrapper.get('tbody tr td:last-child').text()).toBe('0.00')
+    expect(wrapper.text()).not.toContain('0.00000001')
     wrapper.unmount()
   })
 

@@ -117,7 +117,8 @@ describe('EnterpriseAdminUsageView', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="admin-usage-balance-overview"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('$15.25000000')
+    expect(wrapper.text()).toContain('$15.25')
+    expect(wrapper.text()).not.toContain('$15.25000000')
     expect(wrapper.text()).toContain('筛选范围消费金额')
     expect(wrapper.text()).not.toContain('总池已用额度')
     expect(wrapper.text()).not.toContain('按周')

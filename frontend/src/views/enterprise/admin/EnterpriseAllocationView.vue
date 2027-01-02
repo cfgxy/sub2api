@@ -1,5 +1,6 @@
 <template>
-  <TablePageLayout>
+  <EnterpriseBalanceAllocationPanel v-if="auth.isBalanceMode" :enterprise-id="enterpriseId" />
+  <TablePageLayout v-else>
     <template #actions>
       <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div class="min-w-0">
@@ -200,6 +201,7 @@
 </template>
 
 <script setup lang="ts">
+import EnterpriseBalanceAllocationPanel from './EnterpriseBalanceAllocationPanel.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -351,7 +353,9 @@ async function save() {
 }
 
 onMounted(async () => {
-  await loadDirectories()
-  await load()
+  if (!auth.isBalanceMode) {
+    await loadDirectories()
+    await load()
+  }
 })
 </script>

@@ -2049,11 +2049,11 @@ func (s *Service) GetEmployeeUsage(ctx context.Context, enterpriseID, employeeID
 		return nil, err
 	}
 	if week == nil {
-		err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(l.actual_cost),0)::text, COUNT(l.id)
-		FROM enterprises e LEFT JOIN enterprise_usage_attributions a ON a.enterprise_id=e.id
+		err = s.db.QueryRowContext(ctx, `SELECT COALESCE(b.amount,0)::text, COALESCE(SUM(a.balance_actual_cost),0)::text, COUNT(a.id)
+		FROM enterprises e LEFT JOIN enterprise_balance_allocations b ON b.enterprise_id=e.id AND b.employee_id=$2
+		LEFT JOIN enterprise_usage_attributions a ON a.enterprise_id=e.id
 		 AND a.employee_id=$2 AND a.window_type='balance' AND a.classification='employee'
-		LEFT JOIN usage_logs l ON l.id=a.usage_log_id AND l.user_id=e.dedicated_upstream_user_id AND l.api_key_id=a.api_key_id
-		WHERE e.id=$1 AND e.billing_mode='balance' GROUP BY e.id`, enterpriseID, employeeID).Scan(&result.ActualCost, &result.Requests)
+		WHERE e.id=$1 AND e.billing_mode='balance' GROUP BY e.id,b.amount`, enterpriseID, employeeID).Scan(&result.Allocation, &result.ActualCost, &result.Requests)
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, nil
 		}
@@ -2061,6 +2061,8 @@ func (s *Service) GetEmployeeUsage(ctx context.Context, enterpriseID, employeeID
 			return nil, err
 		}
 		result.WindowType, result.SourceStatus = "balance", "available"
+		result.Remaining = decimalMaxDifference(result.Allocation, result.ActualCost)
+		result.Overage = decimalMaxDifference(result.ActualCost, result.Allocation)
 		return result, nil
 	}
 	result.SubscriptionID = &week.SubscriptionID

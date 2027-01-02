@@ -140,12 +140,10 @@
             </div>
             <div v-else class="mt-4 space-y-3">
               <div v-for="item in topEmployees" :key="item.employee_id" class="border-b border-gray-100 pb-2.5 last:border-b-0 dark:border-dark-800">
-                <div class="flex items-baseline justify-between gap-3 text-xs">
-                  <span class="truncate font-medium text-gray-900 dark:text-white" :title="item.email">{{ item.email }}</span>
-                  <span class="whitespace-nowrap font-semibold tabular-nums text-gray-900 dark:text-white">
-                    {{ formatEnterpriseAmount(item.usage_credit) }}
-                  </span>
-                </div>
+                <p class="truncate text-xs font-medium text-gray-900 dark:text-white" :title="item.email">{{ item.email }}</p>
+                <dl class="mt-2 grid grid-cols-2 gap-2">
+                  <EnterpriseBalanceMetrics v-bind="{ allocation: item.configured_credit, used: item.usage_credit, remaining: item.remaining_credit, overage: item.overage_credit }" />
+                </dl>
                 <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.common.requestCount', { count: item.requests }) }}</p>
               </div>
             </div>
@@ -209,7 +207,14 @@
             :loading="loading"
             row-key="employee_id"
           >
+            <template #cell-configured_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
             <template #cell-usage_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
+            <template #cell-remaining_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
+            <template #cell-overage_credit="{ value }">
+              <span :class="isPositiveAmount(value) ? 'font-semibold text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'">
+                {{ formatEnterpriseAmount(value) }}
+              </span>
+            </template>
             <template #empty>
               <EmptyState :title="t('enterprise.workbench.balance.overviewEmptyTitle')" :description="t('enterprise.workbench.balance.overviewEmptyDescription')" />
             </template>
@@ -491,7 +496,8 @@ import EnterpriseUsageTrendChart from '@/components/charts/EnterpriseUsageTrendC
 import { useAppStore } from '@/stores/app'
 import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
 import { enterpriseAPI } from '@/api/enterprise'
-import { formatEnterpriseAmount } from '@/utils/enterpriseAmounts'
+import EnterpriseBalanceMetrics from '@/components/enterprise/EnterpriseBalanceMetrics.vue'
+import { formatEnterpriseAmount, formatEnterpriseCurrencyOrDash as formatBalanceDisplay } from '@/utils/enterpriseAmounts'
 import { auditActorLabel, auditEntityLabel, auditEventLabel, sourceStatusLabel, subscriptionStatusLabel } from '@/utils/enterpriseDisplay'
 import { subscriptionDaysHoursRemaining, subscriptionDaysRemaining } from '@/utils/subscriptionTime'
 import type { Column } from '@/components/common/types'
@@ -513,7 +519,6 @@ const balanceExhausted = computed(() => {
   if (summary.value?.remaining_balance == null) return false
   return summary.value?.enterprise_pool_exhausted === true || Number(summary.value.remaining_balance) <= 0
 })
-const formatBalanceDisplay = (value?: string | null) => (value != null ? `$${value}` : '—')
 const balanceHintText = computed(() => {
   if (balanceMissing.value) return t('enterprise.workbench.balance.balanceMissingHint')
   if (balanceExhausted.value) return t('enterprise.workbench.balance.balanceExhaustedHint')
@@ -532,7 +537,10 @@ const balanceStatusNote = computed(() => {
 const balanceEmployeeColumns = computed<Column[]>(() => [
   { key: 'email', label: t('enterprise.workbench.columnEmployee') },
   { key: 'requests', label: t('enterprise.workbench.columnRequests') },
+  { key: 'configured_credit', label: terms.value.allocation },
   { key: 'usage_credit', label: t('enterprise.workbench.balance.columnCost') },
+  { key: 'remaining_credit', label: terms.value.remaining },
+  { key: 'overage_credit', label: terms.value.overage },
 ])
 
 const terms = computed(() => ({

@@ -18,12 +18,12 @@ describe('enterprise route guard', () => {
     )).toBe('/enterprise/sessions')
   })
 
-  it('redirects balance-mode admins away from subscription-only allocation pages', () => {
+  it('allows balance allocations but redirects balance-mode admins away from subscription-only settings', () => {
     expect(resolveEnterpriseNavigation(
       { requiresEnterpriseAuth: true, enterpriseRole: 'admin' },
       '/enterprise/admin/allocation',
       { authenticated: true, role: 'enterprise_admin', forcePasswordChange: false, billingMode: 'balance' },
-    )).toBe('/enterprise/admin/workbench')
+    )).toBeNull()
     expect(resolveEnterpriseNavigation(
       { requiresEnterpriseAuth: true, enterpriseRole: 'admin' },
       '/enterprise/admin/allocation-settings',

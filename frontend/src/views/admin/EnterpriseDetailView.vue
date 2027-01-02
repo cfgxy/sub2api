@@ -119,7 +119,7 @@
                   </div>
                   <div data-testid="enterprise-detail-balance">
                     <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.enterprise.common.remainingBalance') }}</dt>
-                    <dd class="mt-1 text-sm font-semibold tabular-nums text-gray-900 dark:text-white">{{ item.remaining_balance != null ? `$${item.remaining_balance}` : '—' }}</dd>
+                    <dd class="mt-1 text-sm font-semibold tabular-nums text-gray-900 dark:text-white">{{ formatEnterpriseCurrencyOrDash(item.remaining_balance) }}</dd>
                   </div>
                 </template>
                 <div v-else class="sm:col-span-2">
@@ -199,6 +199,7 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import PlatformEnterpriseShell from '@/components/admin/PlatformEnterpriseShell.vue'
 import { enterprisePlatformAPI, type PlatformEnterprise } from '@/api/enterprisePlatform'
 import { useAppStore } from '@/stores/app'
+import { formatEnterpriseAmountOrDash, formatEnterpriseCurrencyOrDash } from '@/utils/enterpriseAmounts'
 import { formatDate } from '@/utils/format'
 import { enterpriseStatusLabel, subscriptionStatusLabel } from '@/utils/enterpriseDisplay'
 
@@ -226,7 +227,7 @@ function subscriptionLabel(subscription: PlatformEnterprise['subscriptions'][num
   return t('admin.enterprise.detail.subscriptionValue', {
     plan: subscription.plan,
     status: subscriptionStatusLabel(subscription.status, t),
-    limit: subscription.weekly_limit || t('admin.enterprise.common.notConfigured'),
+    limit: formatEnterpriseAmountOrDash(subscription.weekly_limit),
     expiresAt: formatDate(subscription.expires_at),
   })
 }
@@ -295,17 +296,27 @@ async function askDisable() {
   }
   item.value = current
   if (current.status !== 'active') return
-  const subscriptionLabelText = current.subscriptions.length
-    ? current.subscriptions.map(subscriptionLabel).join('；')
-    : t('admin.enterprise.common.noActiveSubscriptions')
-  confirmMessage.value = t('admin.enterprise.list.disableConfirm', {
+  const impact = {
     name: current.name,
-    subscriptions: subscriptionLabelText,
     employees: current.employee_count,
     activeEmployees: current.active_employee_count,
     sessions: current.active_session_count,
     keys: current.active_key_count,
-  })
+  }
+  if (current.billing_mode === 'balance') {
+    confirmMessage.value = t('admin.enterprise.list.disableConfirmBalance', {
+      ...impact,
+      balance: formatEnterpriseCurrencyOrDash(current.remaining_balance),
+    })
+  } else {
+    const subscriptionLabelText = current.subscriptions.length
+      ? current.subscriptions.map(subscriptionLabel).join('；')
+      : t('admin.enterprise.common.noActiveSubscriptions')
+    confirmMessage.value = t('admin.enterprise.list.disableConfirm', {
+      ...impact,
+      subscriptions: subscriptionLabelText,
+    })
+  }
   confirmVisible.value = true
 }
 

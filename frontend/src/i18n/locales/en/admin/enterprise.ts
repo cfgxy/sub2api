@@ -47,7 +47,7 @@ export default {
       changeHost: 'Change domain', empty: 'No enterprise tenants',
       refreshSubscriptions: 'Refresh subscriptions', refreshSubscriptionsSuccess: 'Subscription relationship synchronized and display reloaded', refreshSubscriptionsFailed: 'Failed to refresh subscription relationship; retry', refreshSubscriptionsReloadFailed: 'Subscription relationship synchronized, but reloading the display failed; retry',
       disableSubscription: '{plan} ({status}, weekly limit {limit})',
-      summaryValue: '{plan} ({status})',
+      summaryValue: '{plan} ({status}, weekly limit {limit})',
       balanceSummary: 'Recharge · Balance {balance}',
       disableConfirm: 'Disable {name}? Subscriptions: {subscriptions}; employees: {employees} ({activeEmployees} active); active sessions: {sessions}; active Keys: {keys}. New sign-ins will be denied, active sessions revoked, and active Keys disabled. History is retained.',
       disableConfirmBalance: 'Disable {name}? Service type: Recharge (remaining balance {balance}); employees: {employees} ({activeEmployees} active); active sessions: {sessions}; active Keys: {keys}. New sign-ins will be denied, active sessions revoked, and active Keys disabled. History is retained.',
