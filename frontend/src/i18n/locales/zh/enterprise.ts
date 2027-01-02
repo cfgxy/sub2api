@@ -148,7 +148,7 @@ export default {
         employeeSummaryTitle: '员工消费排行',
         employeeSummaryHint: '消费按筛选范围统计，剩余和超用按累计用量计算',
         overviewTitle: '员工消费概况',
-        overviewHint: '充值型共享主账号余额；完整明细见「企业用量」页，操作审计见「管理审计」页',
+        overviewHint: '每位员工有独立的累计额度，费用从企业专属主账号的实时余额扣减。明细见「企业用量」，操作记录见「管理审计」。',
         overviewEmptyTitle: '当前筛选条件暂无消费',
         overviewEmptyDescription: '调整筛选范围或等待员工产生调用后再查看。',
         columnCost: '实际费用',
@@ -212,7 +212,7 @@ export default {
       balanceTitle: '我的消费汇总',
       balanceHint: '按实际费用扣款；个人额度按累计消费计算，由企业管理员调整。',
       balanceActualCost: '累计消费金额',
-      balanceStatusNote: '当前为充值型共享余额模式；如需核对企业余额，请联系企业管理员。',
+      balanceStatusNote: '消费计入你的个人累计额度，费用从企业专属主账号的实时余额扣减。',
     },
     keys: {
       title: 'API Key',

@@ -148,7 +148,7 @@ export default {
         employeeSummaryTitle: 'Employee spending ranking',
         employeeSummaryHint: 'Spending follows the filter; remaining allocation and overage use cumulative spending',
         overviewTitle: 'Employee spending overview',
-        overviewHint: 'Recharge mode shares the primary balance; see Enterprise usage for details and Admin audit for history',
+        overviewHint: 'Each employee has an individual allocation for cumulative spending. Charges are deducted from the current balance of the enterprise’s dedicated primary account. See Enterprise usage for details and Admin audit for changes.',
         overviewEmptyTitle: 'No spending for the current filter',
         overviewEmptyDescription: 'Adjust filters or wait for employee usage.',
         columnCost: 'Actual cost',
@@ -212,7 +212,7 @@ export default {
       balanceTitle: 'My spending summary',
       balanceHint: 'Spending is billed at actual cost. Your allocation applies to cumulative spending and can be adjusted by your enterprise admin.',
       balanceActualCost: 'Total actual cost',
-      balanceStatusNote: 'Shared recharge balance mode; contact your enterprise admin to check the enterprise balance.',
+      balanceStatusNote: 'Spending counts toward your individual cumulative allocation. Charges are deducted from the current balance of the enterprise’s dedicated primary account.',
     },
     keys: {
       title: 'API Key',

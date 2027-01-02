@@ -207,7 +207,14 @@
             :loading="loading"
             row-key="employee_id"
           >
+            <template #cell-configured_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
             <template #cell-usage_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
+            <template #cell-remaining_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
+            <template #cell-overage_credit="{ value }">
+              <span :class="isPositiveAmount(value) ? 'font-semibold text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'">
+                {{ formatEnterpriseAmount(value) }}
+              </span>
+            </template>
             <template #empty>
               <EmptyState :title="t('enterprise.workbench.balance.overviewEmptyTitle')" :description="t('enterprise.workbench.balance.overviewEmptyDescription')" />
             </template>
@@ -530,7 +537,10 @@ const balanceStatusNote = computed(() => {
 const balanceEmployeeColumns = computed<Column[]>(() => [
   { key: 'email', label: t('enterprise.workbench.columnEmployee') },
   { key: 'requests', label: t('enterprise.workbench.columnRequests') },
+  { key: 'configured_credit', label: terms.value.allocation },
   { key: 'usage_credit', label: t('enterprise.workbench.balance.columnCost') },
+  { key: 'remaining_credit', label: terms.value.remaining },
+  { key: 'overage_credit', label: terms.value.overage },
 ])
 
 const terms = computed(() => ({

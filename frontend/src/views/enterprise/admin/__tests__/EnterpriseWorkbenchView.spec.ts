@@ -125,11 +125,16 @@ describe('EnterpriseWorkbenchView', () => {
   it('renders cumulative employee amounts without subscription expiry in balance mode', async () => {
     getWorkbenchSummary.mockResolvedValueOnce({
       billing_mode: 'balance', remaining_balance: '8.75000000',
-      total_usage_credit: '1.25', total_requests: 2, employee_count: 1, active_employee_count: 3,
+      total_usage_credit: '9.25', total_requests: 6, employee_count: 7, active_employee_count: 7,
       subscription_status: '', subscription_plan: '',
       enterprise_pool_limit: '0', enterprise_pool_used: '0', enterprise_pool_remaining: '8.75000000',
       enterprise_pool_exhausted: false, pool_source_status: 'available', pool_source: 'upstream balance', pool_window_type: 'balance',
-      employee_summaries: [{ employee_id: 22, email: 'staff@example.com', requests: 2, configured_credit: '0', usage_credit: '1.25', remaining_credit: '0', overage_credit: '0', recommendation: '' }],
+      employee_summaries: [
+        ...Array.from({ length: 4 }, (_, i) => ({ employee_id: i + 1, email: `top${i}@example.com`, requests: 1, configured_credit: '2', usage_credit: '2', remaining_credit: '0', overage_credit: '0' })),
+        { employee_id: 22, email: 'staff@example.com', requests: 2, configured_credit: '1.23456789', usage_credit: '1.25456789', remaining_credit: '0.00000000', overage_credit: '0.02000000' },
+        { employee_id: 23, email: 'new@example.com', requests: 0, configured_credit: '5.67890000', usage_credit: '0', remaining_credit: '5.67890000', overage_credit: '0' },
+        { employee_id: 24, email: 'missing@example.com', requests: 0, configured_credit: null, remaining_credit: null, overage_credit: null },
+      ],
       usage_trend: [],
     })
     const wrapper = mountView()
@@ -139,11 +144,19 @@ describe('EnterpriseWorkbenchView', () => {
     expect(wrapper.get('[data-testid="workbench-remaining-balance"]').text()).toContain('$8.75')
     expect(wrapper.get('[data-testid="workbench-remaining-balance"]').text()).not.toContain('$8.75000000')
     expect(wrapper.text()).toContain('充值型')
-    expect(wrapper.text()).toContain('1.25')
-    expect(wrapper.text()).toContain('staff@example.com')
     expect(wrapper.text()).not.toContain('套餐到期')
     expect(wrapper.text()).not.toContain('周重置时间')
-    expect(wrapper.text()).toContain('超用量')
+
+    const table = wrapper.get('[data-testid="workbench-balance-panel"] table')
+    expect(table.findAll('thead th').map((cell) => cell.text())).toEqual(['员工', '请求数', '额度', '实际费用', '剩余额度', '超用量'])
+    const cellsFor = (email: string) => table.findAll('tbody tr').find((row) => row.find('td').text() === email)!.findAll('td')
+    const overageCells = cellsFor('staff@example.com')
+    expect(overageCells.map((cell) => cell.text())).toEqual(['staff@example.com', '2', '1.23', '1.25', '0.00', '0.02'])
+    expect(overageCells[5].get('span').classes()).toContain('text-red-600')
+    const unusedCells = cellsFor('new@example.com')
+    expect(unusedCells.map((cell) => cell.text())).toEqual(['new@example.com', '0', '5.68', '0.00', '5.68', '0.00'])
+    expect(unusedCells[5].get('span').classes()).not.toContain('text-red-600')
+    expect(cellsFor('missing@example.com').map((cell) => cell.text())).toEqual(['missing@example.com', '0', '—', '—', '—', '—'])
     wrapper.unmount()
   })
 
