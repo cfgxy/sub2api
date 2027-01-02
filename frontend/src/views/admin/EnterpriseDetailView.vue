@@ -296,17 +296,27 @@ async function askDisable() {
   }
   item.value = current
   if (current.status !== 'active') return
-  const subscriptionLabelText = current.subscriptions.length
-    ? current.subscriptions.map(subscriptionLabel).join('；')
-    : t('admin.enterprise.common.noActiveSubscriptions')
-  confirmMessage.value = t('admin.enterprise.list.disableConfirm', {
+  const impact = {
     name: current.name,
-    subscriptions: subscriptionLabelText,
     employees: current.employee_count,
     activeEmployees: current.active_employee_count,
     sessions: current.active_session_count,
     keys: current.active_key_count,
-  })
+  }
+  if (current.billing_mode === 'balance') {
+    confirmMessage.value = t('admin.enterprise.list.disableConfirmBalance', {
+      ...impact,
+      balance: formatEnterpriseCurrencyOrDash(current.remaining_balance),
+    })
+  } else {
+    const subscriptionLabelText = current.subscriptions.length
+      ? current.subscriptions.map(subscriptionLabel).join('；')
+      : t('admin.enterprise.common.noActiveSubscriptions')
+    confirmMessage.value = t('admin.enterprise.list.disableConfirm', {
+      ...impact,
+      subscriptions: subscriptionLabelText,
+    })
+  }
   confirmVisible.value = true
 }
 

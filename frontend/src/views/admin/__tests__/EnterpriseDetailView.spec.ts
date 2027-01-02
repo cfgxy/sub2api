@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { i18n, loadLocaleMessages } from '@/i18n'
 import { enterpriseTestLocale } from './enterpriseTestI18n'
 
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EnterpriseDetailView from '../EnterpriseDetailView.vue'
 
 vi.mock('vue-i18n', async (importOriginal) => ({
@@ -11,14 +12,15 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   useI18n: (await import('./enterpriseTestI18n')).useEnterpriseTestI18n,
 }))
 
-const { get, refreshSubscriptions, updateSeats } = vi.hoisted(() => ({
+const { get, disable, refreshSubscriptions, updateSeats } = vi.hoisted(() => ({
   get: vi.fn(),
+  disable: vi.fn(),
   refreshSubscriptions: vi.fn(),
   updateSeats: vi.fn(),
 }))
 
 vi.mock('@/api/enterprisePlatform', () => ({
-  enterprisePlatformAPI: { get, disable: vi.fn(), refreshSubscriptions, updateSeats },
+  enterprisePlatformAPI: { get, disable, refreshSubscriptions, updateSeats },
 }))
 
 vi.mock('vue-router', () => ({
@@ -52,6 +54,52 @@ describe('EnterpriseDetailView 信息结构补齐', () => {
     await flushPromises()
     expect(wrapper.get('[data-testid="enterprise-detail-balance"] dd').text()).toBe(expected)
     expect(wrapper.find('[data-testid="enterprise-detail-refresh-subscriptions"]').exists()).toBe(false)
+  })
+
+  const disableFixture = {
+    id: 7, name: 'Demo', status: 'active', employee_count: 3,
+    active_employee_count: 2, active_session_count: 1, active_key_count: 4, subscriptions: [],
+  }
+
+  async function openDisableDialog(initial: object, current: object) {
+    get.mockResolvedValueOnce(initial).mockResolvedValueOnce(current)
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="enterprise-detail-disable"]').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.getComponent(ConfirmDialog)
+    expect(get.mock.calls).toEqual([[7], [7]])
+    expect(dialog.props('show')).toBe(true)
+    return { wrapper, dialog }
+  }
+
+  it.each([
+    ['实时余额', { remaining_balance: '1000.00000000' }, '$1,000.00'],
+    ['余额为空', { remaining_balance: null }, '—'],
+    ['余额字段缺失', {}, '—'],
+  ])('充值型详情停用确认使用%s，取消不发送停用请求', async (_scenario, currentBalance, expected) => {
+    const current = { ...disableFixture, billing_mode: 'balance', ...currentBalance }
+    const { wrapper, dialog } = await openDisableDialog({ ...current, remaining_balance: '250.00000000' }, current)
+    const message = dialog.props('message')
+    expect(message).toContain(`确认停用 Demo？服务类型：充值型（剩余余额 ${expected}）`)
+    expect(message).toContain('员工 3 人（在职 2 人）；活动会话 1 个；活动 Key 4 个')
+    expect(message).not.toMatch(/1000\.00000000|\$250\.00|\$0\.00|关联订阅/)
+    const cancel = dialog.findAll('button').find((button) => button.text() === '取消')!
+    await cancel.trigger('click')
+    expect(dialog.props('show')).toBe(false)
+    expect(disable).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('订阅型详情停用确认仍展示关联订阅及两位小数的周上限', async () => {
+    const enterprise = { ...disableFixture, billing_mode: 'subscription' }
+    const current = { ...enterprise, subscriptions: [{ id: 1, plan: 'Business', status: 'active', weekly_limit: '550.00000000', expires_at: '2026-02-01T08:00:00Z' }] }
+    const { wrapper, dialog } = await openDisableDialog(enterprise, current)
+    const message = dialog.props('message')
+    expect(message).toContain('关联订阅：Business（有效，周上限 550.00，')
+    expect(message).not.toMatch(/550\.00000000|剩余余额|充值型/)
+    expect(disable).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('概览与访问与账号分两个 Tab 展示，管理员邮箱只在访问与账号 Tab 中出现', async () => {
