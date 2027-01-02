@@ -6,10 +6,14 @@ describe('enterprise summary amounts', () => {
     expect(formatEnterpriseAmount('1234.56789')).toBe('1,234.57')
     expect(formatEnterpriseAmount('12.50000000')).toBe('12.50')
     expect(formatEnterpriseCurrency('9.999')).toBe('$10.00')
+    expect(formatEnterpriseAmount('999999999999.99499999')).toBe('999,999,999,999.99')
   })
 
   it('falls back safely for missing or invalid values', () => {
-    expect(formatEnterpriseAmount(undefined)).toBe('0.00')
-    expect(formatEnterpriseAmount('not-a-number')).toBe('0.00')
+    expect(formatEnterpriseAmount(undefined)).toBe('—')
+    expect(formatEnterpriseAmount(null)).toBe('—')
+    expect(formatEnterpriseAmount('not-a-number')).toBe('—')
+    expect(formatEnterpriseCurrency('')).toBe('—')
+    expect(formatEnterpriseCurrency('0.00000000')).toBe('$0.00')
   })
 })

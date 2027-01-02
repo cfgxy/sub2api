@@ -491,7 +491,7 @@ import EnterpriseUsageTrendChart from '@/components/charts/EnterpriseUsageTrendC
 import { useAppStore } from '@/stores/app'
 import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
 import { enterpriseAPI } from '@/api/enterprise'
-import { formatEnterpriseAmount } from '@/utils/enterpriseAmounts'
+import { formatEnterpriseAmount, formatEnterpriseCurrencyOrDash as formatBalanceDisplay } from '@/utils/enterpriseAmounts'
 import { auditActorLabel, auditEntityLabel, auditEventLabel, sourceStatusLabel, subscriptionStatusLabel } from '@/utils/enterpriseDisplay'
 import { subscriptionDaysHoursRemaining, subscriptionDaysRemaining } from '@/utils/subscriptionTime'
 import type { Column } from '@/components/common/types'
@@ -513,7 +513,6 @@ const balanceExhausted = computed(() => {
   if (summary.value?.remaining_balance == null) return false
   return summary.value?.enterprise_pool_exhausted === true || Number(summary.value.remaining_balance) <= 0
 })
-const formatBalanceDisplay = (value?: string | null) => (value != null ? `$${value}` : '—')
 const balanceHintText = computed(() => {
   if (balanceMissing.value) return t('enterprise.workbench.balance.balanceMissingHint')
   if (balanceExhausted.value) return t('enterprise.workbench.balance.balanceExhaustedHint')

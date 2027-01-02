@@ -175,6 +175,8 @@ func RegisterEnterpriseAllocationRoutes(
 	authenticated *gin.RouterGroup,
 	h *handler.EnterpriseAllocationHandler,
 ) {
+	authenticated.GET("/enterprise/balance/allocations", h.ListBalance)
+	authenticated.PUT("/enterprise/balance/allocations/:employee_id", h.SetBalance)
 	enterpriseSubscriptions := authenticated.Group("/enterprise/subscriptions")
 	enterpriseSubscriptions.GET("/allocation-policy", h.GetPolicy)
 	enterpriseSubscriptions.PUT("/allocation-policy", h.UpdatePolicy)

@@ -39,7 +39,7 @@
             <div class="card p-4">
               <p class="text-xs text-gray-500 dark:text-dark-400">企业剩余余额</p>
               <p class="mt-2 text-xl font-bold tabular-nums" :class="balanceExhausted ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'">
-                {{ summary?.remaining_balance != null ? `$${summary.remaining_balance}` : '—' }}
+                {{ formatEnterpriseCurrencyOrDash(summary?.remaining_balance) }}
               </p>
               <p class="mt-1 text-xs" :class="balanceExhausted ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'">
                 {{ balanceExhausted ? '余额已耗尽，请联系平台充值' : summary?.remaining_balance != null ? '专属主账号实时余额' : '暂无法获取余额' }}
@@ -98,6 +98,8 @@
           <DataTable v-else :columns="columns" :data="usage.items" :loading="usageLoading" row-key="attribution_id">
             <template #cell-request_at="{ value }">{{ formatDate(value) }}</template>
             <template #cell-employee_email="{ value }"><span class="break-all">{{ value || '未归属员工' }}</span></template>
+            <template #cell-usage_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
+            <template #cell-configured_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
             <template #cell-model="{ value }">{{ value || '未记录' }}</template>
             <template #cell-window_type="{ value }">{{ windowTypeLabel(value, t) }}</template>
             <template #cell-classification="{ value }">{{ value === 'employee' ? '员工' : value === 'controlled_external' ? '受控外部' : '未知归属' }}</template>
@@ -127,7 +129,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { useEnterpriseAuthStore } from '@/stores/enterpriseAuth'
 import { enterpriseAPI } from '@/api/enterprise'
-import { formatEnterpriseAmount } from '@/utils/enterpriseAmounts'
+import { formatEnterpriseAmount, formatEnterpriseCurrencyOrDash } from '@/utils/enterpriseAmounts'
 import { sourceStatusLabel, windowTypeLabel } from '@/utils/enterpriseDisplay'
 import type { Column } from '@/components/common/types'
 import type { EnterpriseDepartment, EnterpriseEmployee, EnterprisePaginated, EnterpriseWorkbenchSummary, EnterpriseWorkbenchUsageRow } from '@/types/enterprise'

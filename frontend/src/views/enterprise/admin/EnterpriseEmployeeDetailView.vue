@@ -133,6 +133,7 @@
           <div class="card">
             <DataTable :columns="usageColumns" :data="usage.items" :loading="usageLoading" row-key="attribution_id">
               <template #cell-request_at="{ value }">{{ formatDate(value) }}</template>
+              <template #cell-usage_credit="{ value }">{{ formatEnterpriseAmount(value) }}</template>
               <template #cell-window_type="{ value }">{{ windowTypeLabel(value, t) }}</template>
               <template #cell-classification="{ value }">
                 {{ value === 'employee' ? '员工' : '受控外部' }}

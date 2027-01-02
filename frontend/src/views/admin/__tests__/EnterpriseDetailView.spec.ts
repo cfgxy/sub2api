@@ -46,7 +46,7 @@ describe('EnterpriseDetailView 信息结构补齐', () => {
     enterpriseTestLocale.value = 'zh'
   })
 
-  it.each([['12.34567890', '$12.34567890'], ['0', '$0'], [undefined, '—']])('充值型概览展示余额 %s', async (remaining_balance, expected) => {
+  it.each([['12.34567890', '$12.35'], ['0', '$0.00'], [undefined, '—']])('充值型概览展示余额 %s', async (remaining_balance, expected) => {
     get.mockResolvedValueOnce({ id: 7, name: 'Demo', billing_mode: 'balance', remaining_balance, subscriptions: [], status: 'active' })
     const wrapper = mountView()
     await flushPromises()
@@ -133,14 +133,14 @@ describe('EnterpriseDetailView 信息结构补齐', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Business（已暂停，周上限 100')
-    expect(wrapper.text()).toContain('Starter（未知状态，周上限 未配置')
+    expect(wrapper.text()).toContain('Starter（未知状态，周上限 —')
     expect(wrapper.text()).not.toContain('unexpected_api_status')
     expect(wrapper.text()).not.toContain('2026-02-01T08:00:00Z')
     i18n.global.locale.value = 'en'
     enterpriseTestLocale.value = 'en'
     await flushPromises()
     expect(wrapper.text()).toContain('Business (Suspended, weekly limit 100')
-    expect(wrapper.text()).toContain('Starter (Unknown status, weekly limit Not configured')
+    expect(wrapper.text()).toContain('Starter (Unknown status, weekly limit —')
   })
 
   it('刷新订阅后重新读取并展示服务端同步结果', async () => {

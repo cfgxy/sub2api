@@ -176,6 +176,7 @@
             :loading="recentCallsState === 'loading'"
             :row-key="recentRowKey"
           >
+            <template #cell-actual_cost="{ value }">{{ formatEnterpriseAmount(value) }}</template>
             <template #cell-request_at="{ row }">{{ formatDate(row.request_at) }}</template>
             <template #empty>
               <p class="text-sm text-gray-500 dark:text-dark-400" data-testid="home-recent-empty">

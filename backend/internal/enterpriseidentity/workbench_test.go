@@ -103,13 +103,14 @@ func TestWorkbenchBalanceSummaryAndUsageWithNullWindowAnchor(t *testing.T) {
 	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM enterprise_employees`).
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(3)))
-	mock.ExpectQuery(`SELECT COUNT\(DISTINCT attribution\.employee_id\)`).
+	mock.ExpectQuery(`SELECT COALESCE\(SUM\(a\.amount\), 0\)`).
 		WithArgs(int64(7)).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))
-	mock.ExpectQuery(`(?s)SELECT attribution\.employee_id,.*GROUP BY attribution\.employee_id`).
-		WithArgs(int64(7)).
-		WillReturnRows(sqlmock.NewRows([]string{"employee_id", "email", "department_id", "requests", "usage_credit"}).
-			AddRow(int64(22), "staff@example.com", nil, int64(2), "1.25000000"))
+		WillReturnRows(sqlmock.NewRows([]string{"configured", "remaining", "overage"}).AddRow("5.25", "4", "0"))
+	mock.ExpectQuery(`(?s)WITH cumulative AS .* filtered AS .*SELECT employee\.id`).
+		WithArgs(int64(7), nil, nil).
+		WillReturnRows(sqlmock.NewRows([]string{"employee_id", "email", "department_id", "requests", "usage_credit", "configured", "remaining", "overage", "count"}).
+			AddRow(int64(22), "staff@example.com", nil, int64(2), "1.25000000", "2.25000000", "1.00000000", "0", int64(2)).
+			AddRow(int64(23), "other@example.com", nil, int64(0), "0", "3.00000000", "3.00000000", "0", int64(2)))
 	mock.ExpectQuery(`SELECT DATE_TRUNC\('day', attribution\.request_at\)`).
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"at", "requests", "usage_credit"}).
@@ -124,8 +125,13 @@ func TestWorkbenchBalanceSummaryAndUsageWithNullWindowAnchor(t *testing.T) {
 	require.False(t, summary.EnterprisePoolExhausted)
 	require.Nil(t, summary.SubscriptionID)
 	require.Nil(t, summary.WeeklyResetAt)
-	require.Len(t, summary.EmployeeSummaries, 1)
+	require.Len(t, summary.EmployeeSummaries, 2)
 	require.Equal(t, "1.25000000", summary.EmployeeSummaries[0].UsageCredit)
+	require.Equal(t, "1.00000000", summary.EmployeeSummaries[0].RemainingCredit)
+	require.Equal(t, "3.00000000", summary.EmployeeSummaries[1].ConfiguredCredit)
+	require.Equal(t, "0", summary.EmployeeSummaries[1].UsageCredit)
+	require.NotNil(t, summary.UnallocatedBalance)
+	require.Equal(t, "4.75000000", *summary.UnallocatedBalance)
 
 	mock.ExpectQuery(`SELECT billing_mode FROM enterprises WHERE id = \$1`).
 		WithArgs(int64(7)).
@@ -154,11 +160,11 @@ func TestWorkbenchBalanceSummaryAndUsageWithNullWindowAnchor(t *testing.T) {
 
 func TestWorkbenchBalanceSummaryZeroAndMissingBalance(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		balance   any
-		wantStat  string
-		wantExh   bool
-		wantNil   bool
+		name     string
+		balance  any
+		wantStat string
+		wantExh  bool
+		wantNil  bool
 	}{
 		{name: "zero balance", balance: "0", wantStat: "available", wantExh: true, wantNil: false},
 		{name: "missing balance", balance: nil, wantStat: "unavailable", wantExh: false, wantNil: true},
@@ -175,12 +181,12 @@ func TestWorkbenchBalanceSummaryZeroAndMissingBalance(t *testing.T) {
 			mock.ExpectQuery(`SELECT COUNT\(\*\) FROM enterprise_employees`).
 				WithArgs(int64(7)).
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))
-			mock.ExpectQuery(`SELECT COUNT\(DISTINCT attribution\.employee_id\)`).
+			mock.ExpectQuery(`SELECT COALESCE\(SUM\(a\.amount\), 0\)`).
 				WithArgs(int64(7)).
-				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(0)))
-			mock.ExpectQuery(`(?s)SELECT attribution\.employee_id,.*GROUP BY attribution\.employee_id`).
-				WithArgs(int64(7)).
-				WillReturnRows(sqlmock.NewRows([]string{"employee_id", "email", "department_id", "requests", "usage_credit"}))
+				WillReturnRows(sqlmock.NewRows([]string{"configured", "remaining", "overage"}).AddRow("0", "0", "0"))
+			mock.ExpectQuery(`(?s)WITH cumulative AS .* filtered AS .*SELECT employee\.id`).
+				WithArgs(int64(7), nil, nil).
+				WillReturnRows(sqlmock.NewRows([]string{"employee_id", "email", "department_id", "requests", "usage_credit", "configured", "remaining", "overage", "count"}))
 			mock.ExpectQuery(`SELECT DATE_TRUNC\('day', attribution\.request_at\)`).
 				WithArgs(int64(7)).
 				WillReturnRows(sqlmock.NewRows([]string{"at", "requests", "usage_credit"}))

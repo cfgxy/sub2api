@@ -178,6 +178,7 @@ import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import { enterprisePlatformAPI, type PlatformEnterprise } from '@/api/enterprisePlatform'
 import PlatformEnterpriseShell from '@/components/admin/PlatformEnterpriseShell.vue'
 import { useAppStore } from '@/stores/app'
+import { formatEnterpriseAmountOrDash, formatEnterpriseCurrencyOrDash as formatRemainingBalance } from '@/utils/enterpriseAmounts'
 import { formatDate } from '@/utils/format'
 import { enterpriseStatusLabel, subscriptionStatusLabel } from '@/utils/enterpriseDisplay'
 
@@ -219,12 +220,8 @@ const statusOptions = computed(() => [
   { value: 'disabled', label: enterpriseStatusLabel('disabled', t) },
 ])
 
-function formatRemainingBalance(value?: string | null) {
-  return value != null ? `$${value}` : '—'
-}
-
 function subscriptionSummary(subscription: PlatformEnterprise['subscriptions'][number]) {
-  return t('admin.enterprise.list.summaryValue', { plan: subscription.plan, status: subscriptionStatusLabel(subscription.status, t) })
+  return t('admin.enterprise.list.summaryValue', { plan: subscription.plan, status: subscriptionStatusLabel(subscription.status, t), limit: formatEnterpriseAmountOrDash(subscription.weekly_limit) })
 }
 
 function onStatusChange(value: string | number | boolean | null) {
@@ -271,7 +268,7 @@ async function askDisable(row: PlatformEnterprise) {
       ? impact.subscriptions.map((subscription) => t('admin.enterprise.list.disableSubscription', {
           plan: subscription.plan,
           status: subscriptionStatusLabel(subscription.status, t),
-          limit: subscription.weekly_limit || t('admin.enterprise.common.notConfigured'),
+          limit: formatEnterpriseAmountOrDash(subscription.weekly_limit),
         })).join('；')
       : t('admin.enterprise.common.noActiveSubscriptions')
     confirmMessage.value = t('admin.enterprise.list.disableConfirm', {

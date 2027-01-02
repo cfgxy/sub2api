@@ -187,7 +187,7 @@
           <span
             class="w-full max-w-[44px] rounded-t bg-primary-500"
             :style="{ height: `${trendHeight(point.requests)}%` }"
-            :title="t('enterprise.usage.trendTooltip', { date: formatDate(point.at), count: point.requests, cost: point.actual_cost })"
+            :title="t('enterprise.usage.trendTooltip', { date: formatDate(point.at), count: point.requests, cost: formatEnterpriseAmount(point.actual_cost) })"
           />
           <small class="whitespace-nowrap text-[10px] text-gray-500 dark:text-dark-400">{{ trendLabel(point.at) }}</small>
         </div>
@@ -200,6 +200,7 @@
         <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('enterprise.usage.detailNote') }}</span>
       </div>
       <DataTable :columns="detailColumns" :data="records.items" :loading="detailLoading" :row-key="detailRowKey">
+        <template #cell-actual_cost="{ value }">{{ formatEnterpriseAmount(value) }}</template>
         <template #cell-request_at="{ row }">{{ formatDate(row.request_at) }}</template>
         <template #empty>
           <p class="text-sm text-gray-500 dark:text-dark-400" data-testid="usage-detail-empty">

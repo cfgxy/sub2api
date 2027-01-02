@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/enterprise"
 	"github.com/Wei-Shaw/sub2api/internal/enterpriseallocation"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/gin-gonic/gin"
@@ -76,6 +77,10 @@ type WorkbenchUsageTrendPoint struct {
 type WorkbenchSummary struct {
 	BillingMode                string                     `json:"billing_mode"`
 	RemainingBalance           *string                    `json:"remaining_balance,omitempty"`
+	AllocatedTotal             string                     `json:"allocated_total,omitempty"`
+	AllocatedRemainingTotal    string                     `json:"allocated_remaining_total,omitempty"`
+	UnallocatedBalance         *string                    `json:"unallocated_balance,omitempty"`
+	TotalOverageCredit         string                     `json:"total_overage_credit,omitempty"`
 	TotalUsageCredit           string                     `json:"total_usage_credit"`
 	TotalRequests              int64                      `json:"total_requests"`
 	EmployeeCount              int64                      `json:"employee_count"`
@@ -101,21 +106,21 @@ type WorkbenchSummary struct {
 }
 
 type WorkbenchUsageRow struct {
-	AttributionID        int64     `json:"attribution_id"`
-	UsageLogID           int64     `json:"usage_log_id"`
-	EmployeeID           *int64    `json:"employee_id,omitempty"`
-	EmployeeEmail        string    `json:"employee_email,omitempty"`
-	DepartmentID         *int64    `json:"department_id,omitempty"`
-	APIKeyID             int64     `json:"api_key_id"`
-	APIKeyMasked         string    `json:"api_key_masked"`
-	Model                string    `json:"model,omitempty"`
+	AttributionID        int64      `json:"attribution_id"`
+	UsageLogID           int64      `json:"usage_log_id"`
+	EmployeeID           *int64     `json:"employee_id,omitempty"`
+	EmployeeEmail        string     `json:"employee_email,omitempty"`
+	DepartmentID         *int64     `json:"department_id,omitempty"`
+	APIKeyID             int64      `json:"api_key_id"`
+	APIKeyMasked         string     `json:"api_key_masked"`
+	Model                string     `json:"model,omitempty"`
 	WindowType           string     `json:"window_type"`
 	WindowAnchor         *time.Time `json:"window_anchor,omitempty"`
 	RequestAt            time.Time  `json:"request_at"`
-	Classification       string    `json:"classification"`
-	AssignmentGeneration int64     `json:"assignment_generation"`
-	UsageCredit          string    `json:"usage_credit"`
-	ConfiguredCredit     string    `json:"configured_credit"`
+	Classification       string     `json:"classification"`
+	AssignmentGeneration int64      `json:"assignment_generation"`
+	UsageCredit          string     `json:"usage_credit"`
+	ConfiguredCredit     string     `json:"configured_credit"`
 }
 
 type WorkbenchAuditEvent struct {
@@ -419,45 +424,55 @@ func (h *WorkbenchHandler) getBalanceSummary(ctx context.Context, enterpriseID i
 		return nil, err
 	}
 
-	if err := h.owner.service.db.QueryRowContext(ctx, `
-		SELECT COUNT(DISTINCT attribution.employee_id)
-		FROM enterprise_usage_attributions AS attribution
-		LEFT JOIN usage_logs AS usage_log ON usage_log.id = attribution.usage_log_id
-		LEFT JOIN enterprise_employees AS employee
-		  ON employee.enterprise_id = attribution.enterprise_id AND employee.id = attribution.employee_id
-		WHERE `+scope.where+` AND attribution.employee_id IS NOT NULL`, scope.args...).Scan(&result.EmployeeCount); err != nil {
+	var allocated, remaining, overage decimal.Decimal
+	if err := h.owner.service.db.QueryRowContext(ctx, `WITH cumulative AS (`+enterprise.BalanceUsage+`)
+		SELECT COALESCE(SUM(a.amount), 0),
+		       COALESCE(SUM(GREATEST(COALESCE(a.amount, 0) - COALESCE(u.used, 0), 0)), 0),
+		       COALESCE(SUM(GREATEST(COALESCE(u.used, 0) - COALESCE(a.amount, 0), 0)), 0)
+		FROM enterprise_employees e
+		LEFT JOIN enterprise_balance_allocations a ON a.enterprise_id = e.enterprise_id AND a.employee_id = e.id
+		LEFT JOIN cumulative u ON u.employee_id = e.id
+		WHERE e.enterprise_id = $1`, enterpriseID).Scan(&allocated, &remaining, &overage); err != nil {
 		return nil, err
+	}
+	result.AllocatedTotal, result.AllocatedRemainingTotal, result.TotalOverageCredit = allocated.String(), remaining.String(), overage.String()
+	if remainingBalance != nil {
+		value := decimalMaxDifference(*remainingBalance, result.AllocatedRemainingTotal)
+		result.UnallocatedBalance = &value
 	}
 
 	rows, err := h.owner.service.db.QueryContext(ctx, `
-		SELECT attribution.employee_id,
-		       COALESCE(employee.current_email, employee.email, ''),
-		       employee.department_id,
-		       COUNT(*),
-		       COALESCE(SUM(COALESCE(usage_log.actual_cost, 0)), 0)::text
-		FROM enterprise_usage_attributions AS attribution
-		LEFT JOIN usage_logs AS usage_log ON usage_log.id = attribution.usage_log_id
-		LEFT JOIN enterprise_employees AS employee
-		  ON employee.enterprise_id = attribution.enterprise_id AND employee.id = attribution.employee_id
-		WHERE `+scope.where+` AND attribution.employee_id IS NOT NULL
-		GROUP BY attribution.employee_id, COALESCE(employee.current_email, employee.email, ''), employee.department_id
-		ORDER BY SUM(COALESCE(usage_log.actual_cost, 0)) DESC, attribution.employee_id
-		LIMIT 100`, scope.args...)
+		WITH cumulative AS (`+enterprise.BalanceUsage+`), filtered AS (
+			SELECT attribution.employee_id, COUNT(*) AS requests, COALESCE(SUM(usage_log.actual_cost), 0) AS used
+			FROM enterprise_usage_attributions AS attribution
+			LEFT JOIN usage_logs AS usage_log ON usage_log.id = attribution.usage_log_id
+			JOIN enterprise_employees AS employee ON employee.enterprise_id = attribution.enterprise_id AND employee.id = attribution.employee_id
+			WHERE `+scope.where+` AND attribution.classification = 'employee'
+			GROUP BY attribution.employee_id
+		)
+		SELECT employee.id, COALESCE(employee.current_email, employee.email, ''), employee.department_id,
+		       COALESCE(f.requests, 0), COALESCE(f.used, 0)::text, COALESCE(a.amount, 0)::text,
+		       GREATEST(COALESCE(a.amount, 0) - COALESCE(c.used, 0), 0)::text,
+		       GREATEST(COALESCE(c.used, 0) - COALESCE(a.amount, 0), 0)::text,
+		       COUNT(*) OVER ()
+		FROM enterprise_employees employee
+		LEFT JOIN enterprise_balance_allocations a ON a.enterprise_id = employee.enterprise_id AND a.employee_id = employee.id
+		LEFT JOIN filtered f ON f.employee_id = employee.id
+		LEFT JOIN cumulative c ON c.employee_id = employee.id
+		WHERE employee.enterprise_id = $1 AND (a.id IS NOT NULL OR f.employee_id IS NOT NULL)
+		  AND ($`+strconv.Itoa(len(scope.args)+1)+`::bigint IS NULL OR employee.department_id = $`+strconv.Itoa(len(scope.args)+1)+`)
+		  AND ($`+strconv.Itoa(len(scope.args)+2)+`::bigint IS NULL OR employee.id = $`+strconv.Itoa(len(scope.args)+2)+`)
+		ORDER BY COALESCE(f.used, 0) DESC, employee.id LIMIT 100`, append(scope.args, q.DepartmentID, q.EmployeeID)...)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 	for rows.Next() {
 		var item WorkbenchEmployeeSummary
-		var departmentID sql.NullInt64
-		if err := rows.Scan(&item.EmployeeID, &item.Email, &departmentID, &item.Requests, &item.UsageCredit); err != nil {
+		if err := rows.Scan(&item.EmployeeID, &item.Email, &item.DepartmentID, &item.Requests, &item.UsageCredit,
+			&item.ConfiguredCredit, &item.RemainingCredit, &item.OverageCredit, &result.EmployeeCount); err != nil {
 			return nil, err
 		}
-		item.DepartmentID = nullableInt64(departmentID)
-		item.ConfiguredCredit = "0"
-		item.RemainingCredit = "0"
-		item.OverageCredit = "0"
-		item.Recommendation = ""
 		result.EmployeeSummaries = append(result.EmployeeSummaries, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -926,7 +941,8 @@ func (h *WorkbenchHandler) listUsage(ctx context.Context, enterpriseID int64, q 
 		"attribution.enterprise_id", "attribution.subscription_id", "attribution.employee_id", "attribution.window_anchor",
 	) + `), '0')`
 	if billingMode == "balance" {
-		configuredExpr = `'0'`
+		configuredExpr = `COALESCE((SELECT a.amount FROM enterprise_balance_allocations a
+			WHERE a.enterprise_id = attribution.enterprise_id AND a.employee_id = attribution.employee_id), 0)::text`
 	}
 	rows, err := h.owner.service.db.QueryContext(ctx, fmt.Sprintf(`
 		SELECT attribution.id, attribution.usage_log_id, attribution.employee_id,

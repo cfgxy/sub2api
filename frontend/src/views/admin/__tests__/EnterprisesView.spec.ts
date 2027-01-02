@@ -91,8 +91,8 @@ describe('EnterprisesView 信息结构补齐', () => {
   })
 
   it.each([
-    ['12.34567890', '充值型 · 余额 $12.34567890'],
-    ['0', '充值型 · 余额 $0'],
+    ['12.34567890', '充值型 · 余额 $12.35'],
+    ['0', '充值型 · 余额 $0.00'],
     [undefined, '充值型 · 余额 —'],
   ])('充值型在订阅摘要显示剩余余额 %s 且隐藏刷新订阅按钮', async (remaining_balance, expected) => {
     list.mockResolvedValueOnce([enterpriseFixture({ billing_mode: 'balance', remaining_balance, subscriptions: [] })])
@@ -113,7 +113,8 @@ describe('EnterprisesView 信息结构补齐', () => {
     await flushPromises()
     const message = confirmDialog(wrapper).props('message')
     expect(message).toContain('充值型')
-    expect(message).toContain('$8.75000000')
+    expect(message).toContain('$8.75')
+    expect(message).not.toContain('$8.75000000')
     expect(message).not.toContain('无活动或待生效订阅')
   })
 
@@ -125,7 +126,7 @@ describe('EnterprisesView 信息结构补齐', () => {
     enterpriseTestLocale.value = 'en'
     await flushPromises()
     expect(wrapper.text()).toContain('Enabled')
-    expect(wrapper.text()).toContain('Business (Active)')
+    expect(wrapper.text()).toContain('Business (Active, weekly limit 100.00)')
     expect(wrapper.text()).not.toContain('创建时间')
   })
 

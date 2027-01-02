@@ -136,7 +136,8 @@ describe('EnterpriseWorkbenchView', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="workbench-balance-panel"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="workbench-remaining-balance"]').text()).toContain('$8.75000000')
+    expect(wrapper.get('[data-testid="workbench-remaining-balance"]').text()).toContain('$8.75')
+    expect(wrapper.get('[data-testid="workbench-remaining-balance"]').text()).not.toContain('$8.75000000')
     expect(wrapper.text()).toContain('充值型')
     expect(wrapper.text()).toContain('1.25')
     expect(wrapper.text()).toContain('staff@example.com')

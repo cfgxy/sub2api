@@ -47,7 +47,7 @@ export default {
       changeHost: '改域名', empty: '暂无企业租户',
       refreshSubscriptions: '刷新订阅', refreshSubscriptionsSuccess: '订阅关系已同步，已重新加载显示结果', refreshSubscriptionsFailed: '订阅关系刷新失败，请重试', refreshSubscriptionsReloadFailed: '订阅关系已同步，但刷新显示结果失败，请重试',
       disableSubscription: '{plan}（{status}，周上限 {limit}）',
-      summaryValue: '{plan}（{status}）',
+      summaryValue: '{plan}（{status}，周上限 {limit}）',
       balanceSummary: '充值型 · 余额 {balance}',
       disableConfirm: '确认停用 {name}？关联订阅：{subscriptions}；员工 {employees} 人（在职 {activeEmployees} 人）；活动会话 {sessions} 个；活动 Key {keys} 个。停用会拒绝新登录、撤销活动会话并禁用活动 Key，保留历史记录。',
       disableConfirmBalance: '确认停用 {name}？服务类型：充值型（剩余余额 {balance}）；员工 {employees} 人（在职 {activeEmployees} 人）；活动会话 {sessions} 个；活动 Key {keys} 个。停用会拒绝新登录、撤销活动会话并禁用活动 Key，保留历史记录。',
